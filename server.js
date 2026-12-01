@@ -1,6 +1,14 @@
 const { createServer } = require("node:http");
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
 const { parse } = require("node:url");
 const next = require("next");
+
+// Default to production whenever a built .next bundle exists (e.g. cPanel Passenger / Node.js Selector)
+const hasProdBuild = existsSync(join(__dirname, ".next", "BUILD_ID"));
+if (!process.env.NODE_ENV && hasProdBuild) {
+  process.env.NODE_ENV = "production";
+}
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
