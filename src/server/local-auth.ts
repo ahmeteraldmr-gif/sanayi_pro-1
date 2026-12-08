@@ -5,7 +5,7 @@ import "server-only";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
+import { backendConfigured, checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
 import { getBranchProfile } from "@/lib/branch-profiles";
 
 export const LOCAL_SESSION_COOKIE = "sanayipro-session";
@@ -137,7 +137,7 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
       organizationId: registered.orgId ?? uuid(1),
       branchId: registered.branchId ?? uuid(11),
       userId: registered.userId ?? uuid(101),
-      isDemoSession: false,
+      isDemoSession: !backendConfigured(),
     });
     const target = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/app";
     redirect(target);
@@ -161,7 +161,7 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
     organizationId: uuid(isSuperAdmin ? 0 : 1),
     branchId: uuid(isSuperAdmin ? 0 : 11),
     userId: uuid(isSuperAdmin ? 0 : 101),
-    isDemoSession: isBranchDemoEmail || email === "demo@sanayipro.com",
+    isDemoSession: isBranchDemoEmail || email === "demo@sanayipro.com" || (!isSuperAdmin && !backendConfigured()),
   });
   if (isSuperAdmin) {
     const target =
@@ -225,7 +225,7 @@ export async function localSignUp(input: {
     organizationId: orgId,
     branchId,
     userId,
-    isDemoSession: false,
+    isDemoSession: !backendConfigured(),
   });
   redirect("/app");
 }
@@ -279,7 +279,7 @@ export async function startServiceManagerSession() {
     organizationId: uuid(1),
     branchId: uuid(11),
     userId: uuid(101),
-    isDemoSession: false,
+    isDemoSession: !backendConfigured(),
   });
 }
 
@@ -294,7 +294,7 @@ export async function startTechnicianSession() {
     organizationId: uuid(1),
     branchId: uuid(11),
     userId: uuid(102),
-    isDemoSession: false,
+    isDemoSession: !backendConfigured(),
   });
 }
 
@@ -306,7 +306,7 @@ export async function readLocalSession() {
   try {
     const email = String(parsed.email || "");
     let branchSlug = "motor-mekanik";
-    let isDemo = Boolean(parsed.isDemoSession);
+    let isDemo = Boolean(parsed.isDemoSession) || !backendConfigured();
     if (email.startsWith("demo.") && email.includes("@")) {
       branchSlug = email.replace("demo.", "").split("@")[0];
       isDemo = true;
