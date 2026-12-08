@@ -28,36 +28,60 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
-# 2. Load common Node/NVM/cPanel EasyApache/CloudLinux PATH entries (cPanel Cron has a minimal PATH)
-if [ -d "$HOME/.nvm/versions/node" ]; then
-  LATEST_NVM="$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | tail -n 1 || true)"
-  if [ -n "$LATEST_NVM" ] && [ -d "$HOME/.nvm/versions/node/$LATEST_NVM/bin" ]; then
-    export PATH="$HOME/.nvm/versions/node/$LATEST_NVM/bin:$PATH"
+# 2. Pick the highest installed Node.js version >= 20 (avoid lexicographic glob trap like alt-nodejs9 > alt-nodejs22)
+BEST_NODE=""
+BEST_MAJOR=0
+
+check_node_candidate() {
+  local cand="$1"
+  if [ ! -x "$cand" ]; then
+    return
   fi
+  local major
+  major="$("$cand" -p "parseInt((process.versions.node || '0').split('.')[0], 10)" 2>/dev/null || echo 0)"
+  case "$major" in
+    ''|*[!0-9]*) major=0 ;;
+  esac
+  if [ "$major" -gt "$BEST_MAJOR" ]; then
+    BEST_MAJOR="$major"
+    BEST_NODE="$cand"
+  fi
+}
+
+if command -v node >/dev/null 2>&1; then
+  check_node_candidate "$(command -v node)"
 fi
 
-for dir in /usr/local/bin "$HOME"/bin "$HOME"/nodevenv/*/bin "$HOME"/nodevenv/*/*/bin /opt/alt/alt-nodejs*/root/usr/bin /opt/cpanel/ea-nodejs*/bin; do
-  if [ -d "$dir" ]; then
-    export PATH="$dir:$PATH"
-  fi
+for cand in \
+  /opt/alt/alt-nodejs*/root/usr/bin/node \
+  /opt/cpanel/ea-nodejs*/bin/node \
+  "$HOME"/nodevenv/*/bin/node \
+  "$HOME"/nodevenv/*/*/bin/node \
+  "$HOME"/.nvm/versions/node/*/bin/node \
+  /usr/local/bin/node \
+  /usr/bin/node
+do
+  check_node_candidate "$cand"
 done
+
+if [ -z "$BEST_NODE" ] || [ "$BEST_MAJOR" -lt 20 ]; then
+  log_msg "ERROR: Suitable Node.js (>=20) not found. Best found: ${BEST_NODE:-none} (v${BEST_MAJOR})."
+  echo "SanayiPro: Node.js >= 20 bulunamadi (bulunan: ${BEST_NODE:-yok} v${BEST_MAJOR})." >&2
+  exit 1
+fi
+
+export PATH="$(dirname "$BEST_NODE"):$PATH"
+NODE_BIN="$BEST_NODE"
 
 cd "$APP_DIR"
 
-NODE_BIN="$(command -v node || true)"
-if [ -z "$NODE_BIN" ]; then
-  log_msg "ERROR: node binary not found in PATH=$PATH"
-  echo "SanayiPro: node binary not found in PATH=$PATH" >&2
-  exit 1
-fi
-
 if [ ! -f "$APP_DIR/.next/BUILD_ID" ]; then
   log_msg "ERROR: .next production build missing. Run npm run build first."
-  echo "SanayiPro: .next/BUILD_ID missing! Run 'npm run build' first." >&2
+  echo "SanayiPro: .next/BUILD_ID eksik! Once 'npm run build' calistirin." >&2
   exit 1
 fi
 
-# 3. Clean up any dead/previous PID from PID file
+# 3. Clean up any previous process from PID file
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
   if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
@@ -68,7 +92,7 @@ if [ -f "$PID_FILE" ]; then
   rm -f "$PID_FILE"
 fi
 
-# 4. Prefer locally installed PM2 if present (NEVER run `npx pm2` which prompts '(y)' or downloads from npm)
+# 4. Prefer locally installed PM2 if present (never run `npx pm2`)
 PM2_BIN="$APP_DIR/node_modules/.bin/pm2"
 if [ ! -x "$PM2_BIN" ]; then
   PM2_BIN="$(command -v pm2 || true)"
@@ -99,8 +123,8 @@ fi
 if command -v curl >/dev/null 2>&1; then
   for _ in $(seq 1 12); do
     if curl -fsS --max-time 2 "${HEALTH_URL}" >/dev/null 2>&1; then
-      log_msg "SanayiPro is UP and healthy (${HEALTH_URL})."
-      echo "SanayiPro basariyla baslatildi ve calisiyor (HTTP 200)."
+      log_msg "SanayiPro is UP and healthy (${HEALTH_URL}) using $($NODE_BIN -v)."
+      echo "SanayiPro basariyla baslatildi ve calisiyor (HTTP 200, Node $($NODE_BIN -v))."
       exit 0
     fi
     sleep 1
