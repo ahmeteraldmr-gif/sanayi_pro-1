@@ -10,7 +10,7 @@
   grid-template-columns: 1.05fr 1fr;
   background: #f8fafc;
   color: #0f172a;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-family: inherit;
 }
 

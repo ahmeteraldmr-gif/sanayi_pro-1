@@ -286,7 +286,7 @@
 }
 
 .calendar-scroll-container {
-  max-height: calc(100vh - 220px);
+  max-height: calc(100dvh - 220px);
   min-height: 520px;
   overflow-y: auto;
   overflow-x: auto;
@@ -825,7 +825,7 @@
 
 .calendar-card {
   cursor: grab;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   position: relative;
   transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
@@ -1008,8 +1008,7 @@
   .calendar-root {
     gap: 10px;
     padding-bottom: 20px;
-    max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   .calendar-mobile-day-strip {
@@ -1051,7 +1050,7 @@
   .calendar-scroll-container {
     max-height: calc(100dvh - 270px);
     min-height: 420px;
-    touch-action: pan-y pan-x;
+    touch-action: pan-x pan-y pinch-zoom;
   }
 
   /* Günlük görünüm sütun oranları (Küçük ekran uyumu) */
@@ -1094,7 +1093,7 @@
     right: 0;
     width: 100% !important;
     max-width: 100vw !important;
-    max-height: 85vh;
+    max-height: 85dvh;
     border-radius: 20px 20px 0 0;
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.2);
     animation: ux-slide-up 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1119,7 +1118,7 @@
 
   .calendar-drawer-body {
     padding: 14px 16px;
-    max-height: calc(85vh - 160px);
+    max-height: calc(85dvh - 160px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
