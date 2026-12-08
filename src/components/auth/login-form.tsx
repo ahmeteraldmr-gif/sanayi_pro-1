@@ -361,7 +361,7 @@ export function LoginForm({
             type="search"
             value={branchSearch}
             onChange={(e) => setBranchSearch(e.target.value)}
-            placeholder="Branş veya meslek ara... (örn: Motor, Şanzıman, Lastik, Boya)"
+            placeholder="Branş veya meslek ara (Motor, Şanzıman, Elektrik...)"
             className="login-branch-search-input"
             aria-label="Usta branşı ara"
           />
