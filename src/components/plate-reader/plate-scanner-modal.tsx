@@ -273,7 +273,6 @@ export function PlateScannerModal({
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
-                capture="environment"
                 className="sr-only"
                 onChange={handleFileUpload}
               />

@@ -13,3 +13,11 @@ src/generated/prisma/
 
 # generated benchmark output
 benchmark-results*.json
+
+# Android signing keys & compiled binaries
+*.keystore
+*.jks
+mobile/twa/*.apk
+mobile/twa/*.aab
+mobile/twa/app/
+mobile/twa/twa-manifest.json

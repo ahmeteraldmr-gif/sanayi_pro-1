@@ -6854,12 +6854,18 @@ html, body {
     height: 22px;
   }
 
-  /* Topbar Kompakt & Temiz */
+  /* Topbar Kompakt & Temiz (Safe-area destekli) */
   .app-topbar {
-    height: 58px;
+    min-height: calc(58px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
     padding-inline: 8px;
     max-width: 100vw;
     overflow-x: hidden;
+  }
+
+  /* Sanal klavye açıldığında alt gezinti çubuğunun form butonlarını kapatmasını önle */
+  body:has(input:focus, textarea:focus, select:focus) .app-bottom-nav {
+    display: none;
   }
   .app-brand-name {
     font-size: 14px;

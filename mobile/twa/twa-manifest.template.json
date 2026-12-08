@@ -1,0 +1,52 @@
+{
+  "packageId": "com.sanayipro.app",
+  "host": "<YAYIN_DOMAINI>",
+  "name": "SanayiPro",
+  "launcherName": "SanayiPro",
+  "display": "standalone",
+  "themeColor": "#1D4ED8",
+  "themeColorDark": "#1E3A8A",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#0F172A",
+  "navigationDividerColor": "#E2E8F0",
+  "navigationDividerColorDark": "#1E293B",
+  "backgroundColor": "#1D4ED8",
+  "enableNotifications": false,
+  "startUrl": "/sanayipro/app/",
+  "iconUrl": "https://<YAYIN_DOMAINI>/sanayipro/icons/icon-512.png",
+  "maskableIconUrl": "https://<YAYIN_DOMAINI>/sanayipro/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "sanayipro"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "İş Emirleri",
+      "shortName": "İşler",
+      "url": "https://<YAYIN_DOMAINI>/sanayipro/app/work-orders/",
+      "chosenIconUrl": "https://<YAYIN_DOMAINI>/sanayipro/icons/icon-192.png"
+    },
+    {
+      "name": "Araç Kabul",
+      "shortName": "Kabul",
+      "url": "https://<YAYIN_DOMAINI>/sanayipro/app/intake/",
+      "chosenIconUrl": "https://<YAYIN_DOMAINI>/sanayipro/icons/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://<YAYIN_DOMAINI>/sanayipro/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://<YAYIN_DOMAINI>/sanayipro/",
+  "minSdkVersion": 21,
+  "orientation": "portrait"
+}
