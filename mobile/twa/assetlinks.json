@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sanayipro.app",
+      "sha256_cert_fingerprints": [
+        "D6:62:77:57:AA:40:00:3C:C5:1A:70:B4:7B:5E:A4:03:F0:EE:D7:1E:86:71:A2:F3:4B:3A:AF:F1:4A:A4:70:F2"
+      ]
+    }
+  }
+]

@@ -14,10 +14,20 @@ src/generated/prisma/
 # generated benchmark output
 benchmark-results*.json
 
-# Android signing keys & compiled binaries
+# Android signing keys & compiled binaries / generated Bubblewrap Gradle project
 *.keystore
 *.jks
 mobile/twa/*.apk
 mobile/twa/*.aab
+mobile/twa/*.idsig
+mobile/twa/.gradle/
 mobile/twa/app/
+mobile/twa/build/
+mobile/twa/gradle/
+mobile/twa/build.gradle
+mobile/twa/gradle.properties
+mobile/twa/gradlew
+mobile/twa/gradlew.bat
+mobile/twa/settings.gradle
+mobile/twa/store_icon.png
 mobile/twa/twa-manifest.json
