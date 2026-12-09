@@ -20,8 +20,8 @@
     "path": "./android.keystore",
     "alias": "sanayipro"
   },
-  "appVersionName": "1.0.1",
-  "appVersionCode": 2,
+  "appVersionName": "1.0.2",
+  "appVersionCode": 3,
   "shortcuts": [
     {
       "name": "İş Emirleri",

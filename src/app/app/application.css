@@ -6812,6 +6812,10 @@
   .ux-desk-quick-templates::-webkit-scrollbar {
     display: none;
   }
+  .ux-desk-hint {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
   .ux-desk-pill {
     flex-shrink: 0;
     min-height: 38px;
@@ -6835,6 +6839,14 @@
 /* 1. Viewport & Genel Taşma Koruması (clip sticky & pinch-zoom'u korur) */
 html, body {
   overflow-x: clip;
+}
+
+/* İki parmakla yakınlaştırma (pinch-zoom) aktifken sabit üst/alt barlar içeriği kapatmasın */
+html.is-pinch-zoomed .app-bottom-nav {
+  display: none !important;
+}
+html.is-pinch-zoomed .app-topbar {
+  position: relative;
 }
 
 @media (max-width: 768px) {

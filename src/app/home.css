@@ -54,6 +54,10 @@
   border-bottom: 1px solid var(--sp-dark-border);
 }
 
+html.is-pinch-zoomed .sp-header {
+  position: relative;
+}
+
 .sp-header-inner {
   width: min(1380px, calc(100% - 48px));
   height: 76px;
