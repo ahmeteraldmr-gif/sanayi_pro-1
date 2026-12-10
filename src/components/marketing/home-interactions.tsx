@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowRight,
   Check,
@@ -37,6 +37,41 @@ export const homeNavigation = [
 
 export function CorporateHeader() {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const sections = Array.from(document.querySelectorAll<HTMLElement>(".sp-home .sp-section"));
+    const pending: HTMLElement[] = [];
+
+    for (const sec of sections) {
+      const rect = sec.getBoundingClientRect();
+      if (rect.top > window.innerHeight * 0.92) {
+        sec.classList.add("sp-reveal-pending");
+        pending.push(sec);
+      }
+    }
+    if (pending.length === 0) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const el = entry.target as HTMLElement;
+            el.classList.remove("sp-reveal-pending");
+            el.classList.add("sp-reveal-ready");
+            io.unobserve(el);
+          }
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -40px 0px" },
+    );
+
+    for (const sec of pending) io.observe(sec);
+    return () => io.disconnect();
+  }, []);
+
   return (
     <header className="sp-header">
       <div className="sp-header-inner">

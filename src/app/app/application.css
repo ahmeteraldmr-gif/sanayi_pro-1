@@ -6837,7 +6837,7 @@
    ========================================================================== */
 
 /* 1. Viewport & Genel Taşma Koruması (clip sticky & pinch-zoom'u korur) */
-html, body {
+html {
   overflow-x: clip;
 }
 

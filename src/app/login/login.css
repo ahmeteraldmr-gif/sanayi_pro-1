@@ -698,16 +698,11 @@
   font-weight: 700;
 }
 
-/* 23 Branş Listesi */
+/* 23 Branş Listesi — İç scroll tuzağı olmadan sayfa ile akıcı kaydırma */
 .login-branch-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  max-height: 190px;
-  overflow-y: auto;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 #f1f5f9;
 }
 
 .login-branch-grid::-webkit-scrollbar {
@@ -1302,8 +1297,7 @@
   }
 
   .login-branch-grid {
-    grid-template-columns: 1fr;
-    max-height: 180px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .login-branch-item {
@@ -1426,8 +1420,7 @@
   }
 
   .login-branch-grid {
-    grid-template-columns: 1fr;
-    max-height: 180px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .login-branch-item {
