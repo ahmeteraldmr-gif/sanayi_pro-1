@@ -35,13 +35,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const redirectTo = resolved?.redirect;
   const isExpired = resolved?.expired === "1";
   const configured = backendConfigured();
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
   return (
     <main className="login-page-container">
       {/* ====================================================================
           SOL TARAF: Marka ve Ürün Anlatımı (Deep Navy & Modern Servis Atmosferi)
           ==================================================================== */}
-      <section className="login-brand-panel" aria-label="SanayiPro Ürün Tanıtımı">
+      <section
+        className="login-brand-panel"
+        style={{ backgroundImage: `url("${basePath}/auth-bg.jpg")` }}
+        aria-label="SanayiPro Ürün Tanıtımı"
+      >
         <div className="login-brand-overlay" aria-hidden="true" />
         <div className="login-brand-grid" aria-hidden="true" />
 

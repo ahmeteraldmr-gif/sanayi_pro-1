@@ -21,7 +21,6 @@
 .login-brand-panel {
   position: relative;
   background-color: #080e1a;
-  background-image: url("/auth-bg.jpg");
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;

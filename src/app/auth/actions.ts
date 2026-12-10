@@ -44,6 +44,30 @@ function isRedirect(error: unknown) {
   );
 }
 
+/**
+ * Progressive-enhancement HTML form POSTs (without JS / `next-action` header)
+ * omit `basePath` on 303 redirects in Next.js 16; ensure `basePath` is preserved
+ * only for non-JS native form redirects while keeping RSC action navigation intact.
+ */
+async function actionRedirect(target: string): Promise<never> {
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+  if (
+    basePath &&
+    target.startsWith("/") &&
+    target !== basePath &&
+    !target.startsWith(`${basePath}/`)
+  ) {
+    const reqHeaders = await headers();
+    const isRscAction =
+      reqHeaders.has("next-action") ||
+      Boolean(reqHeaders.get("accept")?.includes("text/x-component"));
+    if (!isRscAction) {
+      redirect(`${basePath}${target}`);
+    }
+  }
+  redirect(target);
+}
+
 export async function signInAction(
   previous: LoginState,
   form: FormData,
@@ -92,7 +116,7 @@ export async function signInAction(
       error: "Giriş şu anda tamamlanamıyor. Lütfen daha sonra tekrar deneyin.",
     };
   }
-  redirect(target);
+  return await actionRedirect(target);
 }
 
 export async function signInFormAction(form: FormData): Promise<void> {
@@ -104,7 +128,7 @@ export async function startSuperAdminAction(targetOrForm?: string | FormData): P
   await startSuperAdminSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/super-admin");
   const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? safe : "/super-admin";
-  redirect(target);
+  await actionRedirect(target);
 }
 
 export async function startServiceManagerAction(targetOrForm?: string | FormData): Promise<void> {
@@ -112,7 +136,7 @@ export async function startServiceManagerAction(targetOrForm?: string | FormData
   await startServiceManagerSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/app");
   const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  redirect(target);
+  await actionRedirect(target);
 }
 
 export async function startTechnicianAction(targetOrForm?: string | FormData): Promise<void> {
@@ -120,7 +144,7 @@ export async function startTechnicianAction(targetOrForm?: string | FormData): P
   await startTechnicianSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/app");
   const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  redirect(target);
+  await actionRedirect(target);
 }
 
 export async function startDemoTrialAction(branchOrForm?: string | FormData, redirectTo?: string): Promise<void> {
@@ -135,7 +159,7 @@ export async function startDemoTrialAction(branchOrForm?: string | FormData, red
   await startDemoSession(branchId);
   const safe = sanitizeRedirectUrl(target, "/app");
   const finalTarget = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  redirect(finalTarget);
+  await actionRedirect(finalTarget);
 }
 
 async function requestOrigin() {
@@ -261,14 +285,15 @@ export async function signUpAction(
     if (isRedirect(err)) throw err;
     return { error: "Kayıt sırasında bir hata oluştu. Lütfen tekrar deneyin." };
   }
-  redirect(target);
+  return await actionRedirect(target);
 }
 
 export async function selectTenantAction(form: FormData) {
   const organizationId = form.get("organizationId");
   const branchId = form.get("branchId");
-  if (!isUuid(organizationId) || !isUuid(branchId))
-    redirect("/auth/tenant?denied=1");
+  if (!isUuid(organizationId) || !isUuid(branchId)) {
+    return await actionRedirect("/auth/tenant?denied=1");
+  }
   try {
     const user = await getVerifiedUser();
     await authorizeVerifiedIdentity(
@@ -291,9 +316,9 @@ export async function selectTenantAction(form: FormData) {
       },
     );
   } catch {
-    redirect("/auth/tenant?denied=1");
+    await actionRedirect("/auth/tenant?denied=1");
   }
-  redirect("/app");
+  await actionRedirect("/app");
 }
 
 export async function signOutAction() {
@@ -312,5 +337,5 @@ export async function signOutAction() {
       store.delete(cookie.name);
     }
   }
-  redirect("/login");
+  await actionRedirect("/login");
 }

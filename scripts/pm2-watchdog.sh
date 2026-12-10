@@ -5,6 +5,13 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-3000}"
 HOSTNAME="${HOSTNAME:-127.0.0.1}"
 HEALTH_URL="http://127.0.0.1:${PORT}/sanayipro/api/ping/"
+FORCE_RESTART="${FORCE_RESTART:-0}"
+
+for arg in "$@"; do
+  case "$arg" in
+    --restart|--force|-r|-f) FORCE_RESTART=1 ;;
+  esac
+done
 
 export HOME="${HOME:-/home/$(id -un)}"
 export PM2_HOME="${PM2_HOME:-$HOME/.pm2}"
@@ -13,6 +20,15 @@ mkdir -p "$PM2_HOME"
 LOG_FILE="$PM2_HOME/sanayipro-watchdog.log"
 APP_LOG="$PM2_HOME/sanayipro-app.log"
 PID_FILE="$PM2_HOME/sanayipro.pid"
+BUILD_ID_FILE="$PM2_HOME/sanayipro.build_id"
+CURRENT_BUILD_ID=""
+if [ -f "$APP_DIR/.next/BUILD_ID" ]; then
+  CURRENT_BUILD_ID="$(cat "$APP_DIR/.next/BUILD_ID" 2>/dev/null || true)"
+fi
+RUNNING_BUILD_ID=""
+if [ -f "$BUILD_ID_FILE" ]; then
+  RUNNING_BUILD_ID="$(cat "$BUILD_ID_FILE" 2>/dev/null || true)"
+fi
 
 log_msg() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"
@@ -21,11 +37,17 @@ log_msg() {
   fi
 }
 
-# 1. Check real HTTP health first
-if command -v curl >/dev/null 2>&1; then
-  if curl -fsS --max-time 6 --retry 1 --retry-delay 1 "${HEALTH_URL}" >/dev/null 2>&1; then
-    exit 0
+# 1. Check HTTP health ONLY when force restart is not requested AND build ID matches
+if [ "$FORCE_RESTART" != "1" ] && [ -n "$CURRENT_BUILD_ID" ] && [ "$CURRENT_BUILD_ID" = "$RUNNING_BUILD_ID" ]; then
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fsS --max-time 6 --retry 1 --retry-delay 1 "${HEALTH_URL}" >/dev/null 2>&1; then
+      exit 0
+    fi
   fi
+elif [ "$FORCE_RESTART" = "1" ]; then
+  log_msg "Force restart requested (--restart). Rebuilding runtime process..."
+elif [ -n "$CURRENT_BUILD_ID" ] && [ "$CURRENT_BUILD_ID" != "$RUNNING_BUILD_ID" ]; then
+  log_msg "Detected new .next BUILD_ID ($CURRENT_BUILD_ID != ${RUNNING_BUILD_ID:-none}). Restarting server..."
 fi
 
 # 2. Pick the highest installed Node.js version >= 20 (avoid lexicographic glob trap like alt-nodejs9 > alt-nodejs22)
@@ -81,7 +103,7 @@ if [ ! -f "$APP_DIR/.next/BUILD_ID" ]; then
   exit 1
 fi
 
-# 3. Clean up any previous process from PID file
+# 3. Clean up any previous process from PID file or stray server.js bound to this app
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
   if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
@@ -90,6 +112,11 @@ if [ -f "$PID_FILE" ]; then
     kill -9 "$OLD_PID" 2>/dev/null || true
   fi
   rm -f "$PID_FILE"
+fi
+
+if command -v pkill >/dev/null 2>&1; then
+  pkill -f "$APP_DIR/server.js" 2>/dev/null || true
+  sleep 1
 fi
 
 # 4. Prefer locally installed PM2 if present (never run `npx pm2`)
@@ -123,7 +150,10 @@ fi
 if command -v curl >/dev/null 2>&1; then
   for _ in $(seq 1 12); do
     if curl -fsS --max-time 2 "${HEALTH_URL}" >/dev/null 2>&1; then
-      log_msg "SanayiPro is UP and healthy (${HEALTH_URL}) using $($NODE_BIN -v)."
+      if [ -n "$CURRENT_BUILD_ID" ]; then
+        echo "$CURRENT_BUILD_ID" > "$BUILD_ID_FILE"
+      fi
+      log_msg "SanayiPro is UP and healthy (${HEALTH_URL}) using $($NODE_BIN -v) (build $CURRENT_BUILD_ID)."
       echo "SanayiPro basariyla baslatildi ve calisiyor (HTTP 200, Node $($NODE_BIN -v))."
       exit 0
     fi
@@ -134,4 +164,8 @@ if command -v curl >/dev/null 2>&1; then
   echo "UYARI: Sunucu 12 saniyede yanit vermedi. Son kayit:" >&2
   tail -n 15 "$APP_LOG" >&2 || true
   exit 1
+fi
+
+if [ -n "$CURRENT_BUILD_ID" ]; then
+  echo "$CURRENT_BUILD_ID" > "$BUILD_ID_FILE"
 fi
