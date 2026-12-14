@@ -433,15 +433,15 @@ export default function BusinessDetailPage({
 
       {/* PAKET DEĞİŞTİRME MODALI */}
       <Dialog open={changePkgOpen} onOpenChange={setChangePkgOpen}>
-        <DialogContent className="max-w-md">
-          <DialogTitle className="text-base font-bold text-slate-900">
+        <DialogContent className="sa-dialog">
+          <DialogTitle className="text-base font-bold text-slate-900 pr-8">
             Abonelik Paketini Değiştir
           </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500 mb-3">
+          <DialogDescription className="text-xs text-slate-500 mb-2">
             {business.name} işletmesine tanımlı paketi güncelleyin.
           </DialogDescription>
 
-          <form onSubmit={handlePackageChangeSubmit} className="space-y-4">
+          <form onSubmit={handlePackageChangeSubmit} className="sa-dialog-form space-y-4">
             <label className="sa-field-label">
               Yeni Paket Seçin
               <select
@@ -456,7 +456,7 @@ export default function BusinessDetailPage({
               </select>
             </label>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <div className="sa-dialog-actions">
               <DialogClose asChild>
                 <Button type="button" variant="outline">
                   Vazgeç

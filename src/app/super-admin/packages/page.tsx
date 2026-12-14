@@ -109,11 +109,11 @@ export default function SuperAdminPackagesPage() {
 
       {/* YENİ PAKET MODALI */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-md">
-          <DialogTitle className="text-base font-bold text-slate-900">
+        <DialogContent className="sa-dialog">
+          <DialogTitle className="text-base font-bold text-slate-900 pr-8">
             Yeni Paket Tanımla
           </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500 mb-3">
+          <DialogDescription className="text-xs text-slate-500 mb-2">
             Gelecekte sunulacak yeni bir abonelik paketi veya kurumsal plan oluşturun.
           </DialogDescription>
           <form
@@ -121,7 +121,7 @@ export default function SuperAdminPackagesPage() {
               e.preventDefault();
               setModalOpen(false);
             }}
-            className="space-y-3"
+            className="sa-dialog-form space-y-3"
           >
             <label className="sa-field-label">
               Paket Adı
@@ -135,7 +135,7 @@ export default function SuperAdminPackagesPage() {
               Açıklama
               <input placeholder="Paketin hedef servis profili" />
             </label>
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <div className="sa-dialog-actions">
               <DialogClose asChild>
                 <Button type="button" variant="outline">
                   Kapat

@@ -70,15 +70,15 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogTitle className="text-lg font-bold flex items-center gap-2 text-slate-900">
+      <DialogContent className="sa-dialog sa-dialog-wide">
+        <DialogTitle className="text-lg font-bold flex items-center gap-2 text-slate-900 pr-8">
           <Building2 className="text-purple-600" size={20} /> Yeni Oto Servis İşletmesi Ekle
         </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500 mb-2">
+        <DialogDescription className="text-xs text-slate-500 mb-1">
           SanayiPro platformuna yeni bir oto servis hesabı tanımlayın ve paket süresi verin.
         </DialogDescription>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="sa-dialog-form space-y-4">
           {/* 1. İŞLETME BİLGİLERİ */}
           <div className="border-b border-slate-200 pb-3">
             <h4 className="sa-form-section-title">1. İşletme Bilgileri</h4>
@@ -200,7 +200,7 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
 
           {error && <p className="text-xs text-red-600 font-semibold">{error}</p>}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <div className="sa-dialog-actions">
             <DialogClose asChild>
               <Button type="button" variant="outline">
                 Vazgeç
@@ -259,15 +259,15 @@ export function ExtendSubscriptionModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogTitle className="text-base font-bold flex items-center gap-2 text-slate-900">
+      <DialogContent className="sa-dialog">
+        <DialogTitle className="text-base font-bold flex items-center gap-2 text-slate-900 pr-8">
           <RefreshCw className="text-purple-600" size={18} /> Paket Süresi Uzat
         </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500 mb-3">
+        <DialogDescription className="text-xs text-slate-500 mb-2">
           Mevcut bitiş tarihine ek gün ilave ederek paketi anında uzatın.
         </DialogDescription>
 
-        <form onSubmit={handleExtend} className="space-y-4">
+        <form onSubmit={handleExtend} className="sa-dialog-form space-y-4">
           {!businessId && (
             <label className="sa-field-label">
               İşletme Seç
@@ -299,7 +299,7 @@ export function ExtendSubscriptionModal({
 
           <div>
             <label className="sa-field-label mb-2">Eklenecek Süre</label>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { label: "+30 Gün", days: 30 },
                 { label: "+90 Gün", days: 90 },
@@ -360,7 +360,7 @@ export function ExtendSubscriptionModal({
             />
           </label>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <div className="sa-dialog-actions">
             <DialogClose asChild>
               <Button type="button" variant="outline">
                 İptal
@@ -412,15 +412,15 @@ export function RecordPaymentModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogTitle className="text-base font-bold flex items-center gap-2 text-slate-900">
+      <DialogContent className="sa-dialog">
+        <DialogTitle className="text-base font-bold flex items-center gap-2 text-slate-900 pr-8">
           <CreditCard className="text-purple-600" size={18} /> Platform Abonelik Tahsilatı Kaydet
         </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500 mb-3">
+        <DialogDescription className="text-xs text-slate-500 mb-2">
           Oto servisin SanayiPro platformuna yaptığı abonelik ödemesini kaydedin.
         </DialogDescription>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="sa-dialog-form space-y-4">
           <label className="sa-field-label">
             İşletme
             <select
@@ -435,7 +435,7 @@ export function RecordPaymentModal({
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="sa-form-grid">
             <label className="sa-field-label">
               Tutar (₺)
               <input
@@ -457,7 +457,7 @@ export function RecordPaymentModal({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="sa-form-grid">
             <label className="sa-field-label">
               Ödeme Yöntemi
               <select
@@ -497,7 +497,7 @@ export function RecordPaymentModal({
             />
           </label>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <div className="sa-dialog-actions">
             <DialogClose asChild>
               <Button type="button" variant="outline">
                 İptal
