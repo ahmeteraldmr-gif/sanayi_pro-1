@@ -36,6 +36,7 @@ import { useState, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useOperations } from "@/components/modules/operations-store";
 import { QuickActions } from "@/components/app-shell/quick-actions";
+import { TechnicianQuickHome } from "@/components/dashboard/technician-quick-home";
 
 const PlateScannerModal = dynamic(
   () =>
@@ -186,6 +187,35 @@ export function Dashboard() {
     () => (myPrimaryOrder ? customerFor(myPrimaryOrder) : null),
     [myPrimaryOrder, customerFor],
   );
+
+  if (currentUser.isTechnician) {
+    return (
+      <>
+        <TechnicianQuickHome
+          onOpenScanner={() => setScannerOpen(true)}
+          onOpenQuickOrder={() => {
+            setDrawerPlate("");
+            setDrawerOpen(true);
+          }}
+        />
+
+        <PlateScannerModal
+          open={scannerOpen}
+          onOpenChange={setScannerOpen}
+          onPlateConfirmed={(plate) => {
+            setDrawerPlate(plate);
+            setDrawerOpen(true);
+          }}
+        />
+
+        <QuickFlowDrawer
+          open={drawerOpen}
+          onOpenChange={setDrawerOpen}
+          initialPlate={drawerPlate}
+        />
+      </>
+    );
+  }
 
   return (
     <>

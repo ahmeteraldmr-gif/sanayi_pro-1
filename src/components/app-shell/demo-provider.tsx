@@ -79,6 +79,7 @@ import {
   persistUpdateWorkOrderPartRequestStatusAction,
   persistUpdateWorkOrderQuoteStatusAction,
   persistWorkOrderAction,
+  persistWorkOrderLaborAction,
   persistWorkOrderNoteAction,
   persistWorkOrderStatusAction,
 } from "@/app/app/actions";
@@ -1629,6 +1630,31 @@ function DemoState({
           ...ordersRef.current.map((item) => Number(item.id.split("-").at(-1)) || 0),
         ) + 1;
       const id = `WO-2026-${String(sequence).padStart(5, "0")}`;
+      const assignedTech = technicians.find((item) => item.id === input.technicianId);
+      const techName = assignedTech?.name ?? "Usta";
+      const parsedStart = input.startedAt ? Date.parse(input.startedAt) : NaN;
+      const createdAtIso = Number.isFinite(parsedStart)
+        ? new Date(parsedStart).toISOString()
+        : new Date().toISOString();
+      const plannedOps = (input.plannedOperations ?? [])
+        .map((op) => op.trim())
+        .filter(Boolean);
+      const initialLabor = plannedOps.map((name, idx) => ({
+        id: `labor-init-${idx + 1}-${crypto.randomUUID()}`,
+        name,
+        amount: 0,
+      }));
+      const cleanNote = input.technicianNote?.trim() ?? "";
+      const initialNotes = cleanNote
+        ? [
+            {
+              id: `note-init-1-${crypto.randomUUID()}`,
+              text: cleanNote,
+              author: techName,
+              createdAt: nowDateTimeLabel(),
+            },
+          ]
+        : [];
       const order: WorkOrder = {
         id,
         vehicleId: vehicle.id,
@@ -1637,15 +1663,17 @@ function DemoState({
         technicianId: input.technicianId,
         assigneeIds: [input.technicianId],
         status: "RECEIVED",
-        createdAt: new Date().toISOString(),
+        createdAt: createdAtIso,
         dueAt: input.dueAt,
         updatedLabel: "Az önce",
         stageDuration: "Az önce",
         complaint: input.complaint.trim(),
-        diagnosis: "Tespit bekleniyor.",
+        diagnosis: plannedOps.length
+          ? `Planlanan işlemler: ${plannedOps.join(", ")}`
+          : "Tespit bekleniyor.",
         intakeMileage: input.mileage,
         fuel: input.fuel,
-        labor: [],
+        labor: initialLabor,
         parts: [],
         total: 0,
         paid: 0,
@@ -1655,7 +1683,7 @@ function DemoState({
         quoteStatus: "DRAFT",
         quoteItems: [],
         partRequests: [],
-        notes: [],
+        notes: initialNotes,
         additionalCosts: 0,
         intake: {
           damage: input.damage.trim(),
@@ -1670,8 +1698,17 @@ function DemoState({
           {
             id: "assignment",
             time: nowTimeLabel(),
-            text: `${technicians.find((item) => item.id === input.technicianId)!.name} ana usta olarak atandı`,
+            text: `${techName} ana usta olarak atandı`,
           },
+          ...(cleanNote
+            ? [
+                {
+                  id: "init-note",
+                  time: nowTimeLabel(),
+                  text: "Usta ön notu eklendi",
+                },
+              ]
+            : []),
         ],
       };
       const prevOrders = ordersRef.current;
@@ -1682,16 +1719,36 @@ function DemoState({
           vehicleId: vehicle.id,
           primaryTechnicianId: input.technicianId,
           complaint: input.complaint.trim(),
-          diagnosis: "Tespit bekleniyor.",
+          diagnosis: order.diagnosis,
           intakeKilometer: input.mileage,
           fuelLevel: input.fuel,
           intakeChecklistJson: input.checklist,
           dueAt: input.dueAt,
-        }).then((res) => {
+        }).then(async (res) => {
           if (!res.ok) {
             setOrders(prevOrders);
             announce(res.error);
           } else {
+            const persistedId =
+              res.data && typeof res.data === "object" && "id" in res.data && typeof res.data.id === "string"
+                ? res.data.id
+                : null;
+            if (persistedId) {
+              for (const opName of plannedOps) {
+                await persistWorkOrderLaborAction({
+                  workOrderId: persistedId,
+                  name: opName,
+                  hourlyRate: 0,
+                });
+              }
+              if (cleanNote) {
+                await persistWorkOrderNoteAction({
+                  workOrderId: persistedId,
+                  content: cleanNote,
+                  authorName: techName,
+                });
+              }
+            }
             announce(`${vehicle.plate} için iş emri veritabanına kaydedildi.`);
           }
         });

@@ -41,6 +41,9 @@ export type IntakeInput = IntakeDetails & {
   complaint: string;
   technicianId: string;
   dueAt: string;
+  startedAt?: string;
+  technicianNote?: string;
+  plannedOperations?: readonly string[];
 };
 export type NewRecordInput = {
   customerId: string;

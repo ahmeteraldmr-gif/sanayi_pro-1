@@ -1,2 +1,7 @@
 import { ReportsPage } from "@/components/modules/finance-reports";
-export default function Page(){return <ReportsPage/>;}
+import { requireTenantModuleAccess } from "@/server/route-guards";
+
+export default async function Page() {
+  await requireTenantModuleAccess({ requiredPermissions: ["finance.read"] });
+  return <ReportsPage />;
+}

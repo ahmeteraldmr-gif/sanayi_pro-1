@@ -38,6 +38,8 @@ import {
   type ServerWorkspaceSnapshot,
 } from "@/server/operations-dal";
 import { AccessError, backendConfigured, checkRateLimit } from "@/server/security";
+import { readLocalSession } from "@/server/local-auth";
+import { isTechnicianRole } from "@/server/role-check";
 
 export type ActionResult<T = unknown> =
   | { ok: true; data: T }
@@ -46,10 +48,32 @@ export type ActionResult<T = unknown> =
 const BACKEND_MISSING_ERROR =
   "Sunucu veritabanı bağlantısı yapılandırılmamış. Gerçek işletme verileri tarayıcıya kaydedilmez.";
 
+const TECHNICIAN_BLOCKED_ACTIONS = new Set([
+  "finance.payment",
+  "finance.expense",
+  "team.create",
+  "team.update",
+  "inventory.create",
+  "inventory.adjust",
+  "supplier.upsert",
+]);
+
 async function runAuthorizedAction<T>(
   actionName: string,
   work: () => Promise<T>,
 ): Promise<ActionResult<T>> {
+  const localSession = await readLocalSession();
+  if (
+    localSession &&
+    isTechnicianRole(localSession.role) &&
+    TECHNICIAN_BLOCKED_ACTIONS.has(actionName)
+  ) {
+    return {
+      ok: false,
+      code: "FORBIDDEN",
+      error: "Bu işlem için işletme sahibi veya yönetici yetkisi gerekir.",
+    };
+  }
   if (!backendConfigured()) {
     return {
       ok: false,

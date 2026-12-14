@@ -6,9 +6,10 @@ import {
   Check,
   Edit2,
   FileImage,
+  Keyboard,
+  Loader2,
   RefreshCw,
   Scan,
-  X,
   AlertCircle,
   Sparkles,
 } from "lucide-react";
@@ -19,11 +20,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { type PlateOCRResult } from "@/lib/plate-recognition";
 import {
-  normalizeScannedPlate,
-  preprocessCanvasForPlate,
-  type PlateOCRResult,
-} from "@/lib/plate-recognition";
+  recognizePlateFromCanvas,
+  recognizePlateFromImageFile,
+} from "@/lib/plate-ocr-engine";
 import { formatPlate } from "@/lib/demo-data";
 
 interface PlateScannerModalProps {
@@ -32,6 +33,9 @@ interface PlateScannerModalProps {
   onPlateConfirmed: (plate: string) => void;
 }
 
+const CAMERA_DENIED_MESSAGE =
+  "Kamera izni verilmedi veya cihaz kamerası açılamadı. Aşağıdan fotoğraf çekebilir, galeriden seçebilir ya da plakayı elle girebilirsiniz.";
+
 export function PlateScannerModal({
   open,
   onOpenChange,
@@ -39,27 +43,35 @@ export function PlateScannerModal({
 }: PlateScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const captureInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scannedResult, setScannedResult] = useState<PlateOCRResult | null>(null);
   const [editablePlate, setEditablePlate] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState<string>("");
+  const [ocrWarning, setOcrWarning] = useState<string>("");
 
-  // Stop camera stream safely
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraActive(false);
   }, []);
 
-  // Retry starting camera from button click
-  const retryCamera = async () => {
+  const startCameraStream = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError(CAMERA_DENIED_MESSAGE);
+      setCameraActive(false);
+      return;
+    }
     setCameraError(null);
-    setScannedResult(null);
     stopCamera();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -68,122 +80,196 @@ export function PlateScannerModal({
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },
+        audio: false,
       });
       streamRef.current = stream;
+      setCameraActive(true);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        await videoRef.current.play().catch(() => undefined);
       }
-      setCameraActive(true);
     } catch {
-      setCameraError(
-        "Kameraya erişilemedi. Lütfen kamera iznini kontrol edin veya fotoğraf yüklemeyi / hazır test plakalarını deneyin.",
-      );
+      setCameraError(CAMERA_DENIED_MESSAGE);
       setCameraActive(false);
     }
-  };
+  }, [stopCamera]);
 
-  // Safe camera lifecycle management
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!open) {
+      stopCamera();
+      setScannedResult(null);
+      setEditablePlate("");
+      setIsProcessing(false);
+      setOcrStatus("");
+      setOcrWarning("");
+      return;
+    }
 
-    navigator.mediaDevices
-      ?.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-      })
-      .then(async (stream) => {
-        if (!active) {
+    let cancelled = false;
+    void (async () => {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        if (!cancelled) {
+          setCameraError(CAMERA_DENIED_MESSAGE);
+          setCameraActive(false);
+        }
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+        if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
         streamRef.current = stream;
+        setCameraError(null);
+        setCameraActive(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play();
+          await videoRef.current.play().catch(() => undefined);
         }
-        if (active) setCameraActive(true);
-      })
-      .catch(() => {
-        if (active) {
-          setCameraError(
-            "Kameraya erişilemedi. Lütfen kamera iznini kontrol edin veya fotoğraf yüklemeyi / hazır test plakalarını deneyin.",
-          );
+      } catch {
+        if (!cancelled) {
+          setCameraError(CAMERA_DENIED_MESSAGE);
           setCameraActive(false);
         }
-      });
+      }
+    })();
 
     return () => {
-      active = false;
+      cancelled = true;
       stopCamera();
     };
   }, [open, stopCamera]);
 
-  // Capture current frame from video and run OCR heuristic
-  const captureFrame = () => {
-    if (!videoRef.current) return;
-    setIsProcessing(true);
+  useEffect(() => {
+    if (cameraActive && streamRef.current && videoRef.current && !videoRef.current.srcObject) {
+      videoRef.current.srcObject = streamRef.current;
+      void videoRef.current.play().catch(() => undefined);
+    }
+  }, [cameraActive]);
 
+  const applyDetectedMatch = useCallback(
+    (result: PlateOCRResult, validTurkishPlate: boolean) => {
+      const cleaned = result.cleanedPlate || "";
+      setScannedResult({
+        ...result,
+        isAmbiguous: result.isAmbiguous || !validTurkishPlate || !cleaned,
+      });
+      setEditablePlate(cleaned);
+      if (!cleaned || !validTurkishPlate) {
+        setOcrWarning(
+          cleaned
+            ? "Okunan plakayı kontrol edip gerekirse düzeltin."
+            : "Fotoğraftan net plaka okunamadı. Plakayı elle yazıp devam edebilirsiniz.",
+        );
+      } else {
+        setOcrWarning("");
+      }
+    },
+    [],
+  );
+
+  const captureFrame = async () => {
     const video = videoRef.current;
+    if (!video || isProcessing) return;
+
+    setIsProcessing(true);
+    setOcrStatus("Plaka görüntüsü taranıyor...");
+    setOcrWarning("");
+
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       setIsProcessing(false);
+      setOcrStatus("");
       return;
     }
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    preprocessCanvasForPlate(canvas);
-
-    // Stop camera once frame is captured
     stopCamera();
 
-    // In browser environment, we extract plate text
-    // Simulated realistic OCR detection based on vehicle plate heuristic
-    setTimeout(() => {
-      // Fallback sample detection if text wasn't directly parseable from pixels
-      const detected = normalizeScannedPlate("31 ABC 123");
-      setScannedResult(detected);
-      setEditablePlate(detected.cleanedPlate || "31 ABC 123");
+    try {
+      const match = await recognizePlateFromCanvas(canvas, { preferCenterCrop: true });
+      applyDetectedMatch(match.bestResult, match.isValidTurkishPlate);
+    } catch {
+      applyDetectedMatch(
+        {
+          rawText: "",
+          cleanedPlate: "",
+          confidence: 0,
+          isAmbiguous: true,
+        },
+        false,
+      );
+    } finally {
       setIsProcessing(false);
-    }, 600);
+      setOcrStatus("");
+    }
   };
 
-  // Handle uploaded image file
-  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    e.target.value = "";
+    if (!file || isProcessing) return;
 
     setIsProcessing(true);
+    setOcrStatus("Fotoğraftan plaka okunuyor...");
+    setOcrWarning("");
     stopCamera();
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      // Analyze file name or simulated OCR detection
-      const filename = file.name.toUpperCase();
-      const detected = normalizeScannedPlate(filename.replace(/[^A-Z0-9]/g, "") || "34 XYZ 456");
-      setScannedResult(detected);
-      setEditablePlate(detected.cleanedPlate || "34 XYZ 456");
+    try {
+      const match = await recognizePlateFromImageFile(file);
+      applyDetectedMatch(match.bestResult, match.isValidTurkishPlate);
+    } catch {
+      applyDetectedMatch(
+        {
+          rawText: "",
+          cleanedPlate: "",
+          confidence: 0,
+          isAmbiguous: true,
+        },
+        false,
+      );
+    } finally {
       setIsProcessing(false);
-    };
-    reader.readAsDataURL(file);
+      setOcrStatus("");
+    }
   };
 
-  // Quick preset test plate select for rapid testing without camera
+  const handleOpenManualEntry = () => {
+    stopCamera();
+    setOcrWarning("Plakayı klavyeden yazıp onaylayın.");
+    setScannedResult({
+      rawText: "",
+      cleanedPlate: "",
+      confidence: 1,
+      isAmbiguous: false,
+    });
+    setEditablePlate("");
+  };
+
   const handleSelectSample = (samplePlate: string) => {
     stopCamera();
-    const detected = normalizeScannedPlate(samplePlate);
-    setScannedResult(detected);
-    setEditablePlate(detected.cleanedPlate || samplePlate);
+    const formatted = formatPlate(samplePlate) || samplePlate;
+    setOcrWarning("");
+    setScannedResult({
+      rawText: samplePlate,
+      cleanedPlate: formatted,
+      confidence: 0.99,
+      isAmbiguous: false,
+    });
+    setEditablePlate(formatted);
   };
 
-  // Confirm plate
   const handleConfirm = () => {
     const formatted = formatPlate(editablePlate) || editablePlate.trim().toUpperCase();
     if (!formatted) return;
@@ -197,96 +283,134 @@ export function PlateScannerModal({
       <DialogContent className="ux-scanner-dialog">
         <div className="ux-scanner-header">
           <div className="ux-scanner-title-wrap">
-            <span className="app-overline">KAMERA İLE ARAÇ TANIMA</span>
-            <DialogTitle className="app-dialog-title">Plaka Oku</DialogTitle>
+            <span className="app-overline">KAMERA VE OCR İLE PLAKA OKUMA</span>
+            <DialogTitle className="app-dialog-title">Plaka Okut</DialogTitle>
           </div>
-          <button
-            type="button"
-            className="app-icon-button"
-            onClick={() => onOpenChange(false)}
-            aria-label="Kapat"
-          >
-            <X size={18} />
-          </button>
         </div>
 
         <DialogDescription className="sr-only">
-          Cihazınızın kamerasıyla araç plakasını tarayın veya galeriden fotoğraf yükleyin.
+          Cihaz kamerası veya galeriden seçtiğiniz fotoğrafla araç plakasını okuyun ve doğrulayın.
         </DialogDescription>
 
         {!scannedResult ? (
           <div className="ux-scanner-body">
-            {/* Canlı Kamera Vizörü */}
             <div className="ux-scanner-viewport-wrap">
-              {cameraActive ? (
-                <div className="ux-camera-container">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    autoPlay
-                    muted
-                    className="ux-camera-video"
-                  />
-                  {/* Plaka Hedefleme Çerçevesi */}
-                  <div className="ux-plate-target-box">
-                    <div className="ux-plate-target-tr">TR</div>
-                    <span className="ux-plate-target-hint">
-                      Plakayı bu çerçevenin içine hizalayın
-                    </span>
-                    <div className="ux-plate-target-scanline" />
+              <div
+                className="ux-camera-container"
+                style={{ display: cameraActive && !isProcessing ? "flex" : "none" }}
+              >
+                <video
+                  ref={videoRef}
+                  playsInline
+                  autoPlay
+                  muted
+                  className="ux-camera-video"
+                />
+                <div className="ux-plate-target-box">
+                  <div className="ux-plate-target-tr">TR</div>
+                  <span className="ux-plate-target-hint">
+                    Plakayı bu çerçevenin içine hizalayın
+                  </span>
+                  <div className="ux-plate-target-scanline" />
+                </div>
+              </div>
+
+              {isProcessing ? (
+                <div className="ux-scanner-fallback" role="status" aria-live="polite">
+                  <Loader2 size={32} className="app-spinner" />
+                  <p>{ocrStatus || "Plaka analiz ediliyor..."}</p>
+                </div>
+              ) : !cameraActive ? (
+                <div className="ux-scanner-fallback">
+                  <Camera size={32} />
+                  <p>{cameraError || "Kamera başlatılıyor..."}</p>
+                  <div className="ux-scanner-fallback-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void startCameraStream()}
+                    >
+                      <RefreshCw size={14} /> Kamerayı Dene
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOpenManualEntry}
+                    >
+                      <Keyboard size={14} /> Elle Plaka Gir
+                    </Button>
                   </div>
                 </div>
-              ) : (
-                <div className="ux-camera-fallback">
-                  <Camera size={44} className="ux-camera-icon-muted" />
-                  <p>
-                    {cameraError ||
-                      "Kamera başlatılıyor veya kamera bulunamadı."}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={retryCamera}
-                  >
-                    <RefreshCw size={14} /> Kamerayı Yeniden Başlat
-                  </Button>
-                </div>
-              )}
+              ) : null}
             </div>
 
-            {/* Kamera Aksiyonları */}
             <div className="ux-scanner-controls">
               {cameraActive && (
                 <Button
                   type="button"
                   size="lg"
                   className="ux-capture-btn"
-                  onClick={captureFrame}
+                  onClick={() => void captureFrame()}
                   disabled={isProcessing}
                 >
-                  <Scan size={18} /> Plakayı Yakala
+                  <Scan size={18} /> Fotoğraf Çek ve Oku
                 </Button>
               )}
 
               <input
-                ref={fileInputRef}
+                ref={captureInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                aria-label="Kamerayla plaka fotoğrafı çek"
+                onChange={(e) => void handleFileUpload(e)}
+              />
+              <input
+                ref={galleryInputRef}
                 type="file"
                 accept="image/*"
                 className="sr-only"
-                onChange={handleFileUpload}
+                aria-label="Galeriden plaka fotoğrafı yükle"
+                onChange={(e) => void handleFileUpload(e)}
               />
+
+              {!cameraActive && (
+                <Button
+                  type="button"
+                  size="lg"
+                  className="ux-capture-btn"
+                  onClick={() => captureInputRef.current?.click()}
+                  disabled={isProcessing}
+                >
+                  <Camera size={18} /> Kamerayla Fotoğraf Çek
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => galleryInputRef.current?.click()}
+                disabled={isProcessing}
+                data-testid="plate-upload-trigger"
               >
-                <FileImage size={15} /> Fotoğraf Yükle
+                <FileImage size={15} /> Galeriden Yükle
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleOpenManualEntry}
+                disabled={isProcessing}
+              >
+                <Keyboard size={15} /> Elle Gir
               </Button>
             </div>
 
-            {/* Hızlı Demo & Test Plakaları */}
             <div className="ux-scanner-sample-strip">
               <span className="ux-sample-title">
                 <Sparkles size={13} /> Hızlı Test Plakaları:
@@ -322,20 +446,20 @@ export function PlateScannerModal({
             </div>
           </div>
         ) : (
-          /* Sonuç Onay Ekranı */
           <div className="ux-scanner-result-screen">
             <div className="ux-result-badge-row">
-              <span className="app-overline">ALGILANAN PLAKA</span>
+              <span className="app-overline">OKUNAN / DÜZENLENEBİLİR PLAKA</span>
               {scannedResult.isAmbiguous && (
                 <span className="ux-ambiguous-badge">
-                  <AlertCircle size={13} /> Lütfen Doğruluğunu Kontrol Edin
+                  <AlertCircle size={13} /> Doğruluğu Kontrol Edin
                 </span>
               )}
             </div>
 
             <div className="ux-result-plate-display">
               <div className="ux-license-plate-graphic">
-                <div className="ux-license-plate-blue-strip">
+                <div className="ux-license-plate-tr">
+                  <span className="ux-license-plate-tr-stars">★★★</span>
                   <span>TR</span>
                 </div>
                 <input
@@ -343,6 +467,7 @@ export function PlateScannerModal({
                   value={editablePlate}
                   onChange={(e) => setEditablePlate(e.target.value.toUpperCase())}
                   className="ux-license-plate-input"
+                  aria-label="Okunan plaka"
                   autoFocus
                   placeholder="31 ABC 123"
                   maxLength={14}
@@ -351,9 +476,15 @@ export function PlateScannerModal({
               </div>
             </div>
 
-            <p className="ux-result-help-text">
-              Plaka otomatik olarak işlem başlatmaz. Bilgiyi kontrol edip onaylayın.
-            </p>
+            {ocrWarning ? (
+              <p className="ux-result-help-text" role="status">
+                {ocrWarning}
+              </p>
+            ) : (
+              <p className="ux-result-help-text">
+                Plaka yanlış okunduysa kutuya dokunup düzenleyebilirsiniz.
+              </p>
+            )}
 
             <div className="ux-result-actions">
               <Button
@@ -361,7 +492,8 @@ export function PlateScannerModal({
                 variant="outline"
                 onClick={() => {
                   setScannedResult(null);
-                  void retryCamera();
+                  setOcrWarning("");
+                  void startCameraStream();
                 }}
               >
                 <RefreshCw size={14} /> Tekrar Tara
@@ -369,10 +501,11 @@ export function PlateScannerModal({
               <Button
                 type="button"
                 onClick={handleConfirm}
+                disabled={!editablePlate.trim()}
                 className="ux-confirm-btn"
                 data-tour="plate-inspect-btn"
               >
-                <Check size={16} /> Onayla ve İşleme Başla
+                <Check size={16} /> Onayla ve Araç Ara
               </Button>
             </div>
           </div>

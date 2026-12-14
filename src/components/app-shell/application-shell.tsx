@@ -24,6 +24,7 @@ import {
   ChartNoAxesCombined,
   Search,
   Loader2,
+  Wrench,
 } from "lucide-react";
 import { Brand } from "@/components/marketing/brand";
 import { Button } from "@/components/ui/button";
@@ -150,14 +151,19 @@ const SidebarNavigation = memo(function SidebarNavigation({
     <>
       <nav aria-label="Uygulama ana menüsü" className="app-nav" data-tour="sidebar-nav">
         {navigation.map((group) => {
-          const visibleItems = isTechnician
-            ? group.items.filter(
-                (item) =>
-                  item.href !== "/app/finance" &&
-                  item.href !== "/app/reports" &&
-                  item.href !== "/app/stock",
-              )
-            : group.items;
+          const technicianItems = [
+            { label: "Hızlı Servis", icon: LayoutDashboard, href: "/app", tourKey: "nav-overview" },
+            { label: "İşlerim", icon: Wrench, href: "/app/my-jobs", tourKey: "nav-my-jobs" },
+            ...group.items.filter(
+              (item) =>
+                item.href !== "/app" &&
+                item.href !== "/app/finance" &&
+                item.href !== "/app/reports" &&
+                item.href !== "/app/stock" &&
+                item.href !== "/app/team",
+            ),
+          ];
+          const visibleItems = isTechnician ? technicianItems : group.items;
 
           return (
             <div className="app-nav-group" key={group.group}>
@@ -174,9 +180,10 @@ const SidebarNavigation = memo(function SidebarNavigation({
                         ? activePath.startsWith("/app/stock") ||
                           activePath.startsWith("/app/suppliers")
                         : item.href === "/app/team"
-                          ? activePath.startsWith("/app/team") ||
-                            activePath.startsWith("/app/my-jobs")
-                          : activePath.startsWith(item.href);
+                          ? activePath.startsWith("/app/team")
+                          : item.href === "/app/my-jobs"
+                            ? activePath.startsWith("/app/my-jobs")
+                            : activePath.startsWith(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -298,6 +305,7 @@ export function ApplicationShell({
     customerFor,
     activeBranchProfile,
     switchBranch,
+    currentUser,
   } = useDemo();
 
   const [craftModalOpen, setCraftModalOpen] = useState(false);
@@ -476,17 +484,27 @@ export function ApplicationShell({
 
   // Warm up core application routes during idle time so first clicks are fast
   useEffect(() => {
+    const allowedPrefetchRoutes = currentUser.isTechnician
+      ? PREFETCH_ROUTES.filter(
+          (r) =>
+            r !== "/app/finance" &&
+            r !== "/app/reports" &&
+            r !== "/app/stock" &&
+            r !== "/app/team" &&
+            r !== "/app/settings",
+        )
+      : PREFETCH_ROUTES;
     let cancelled = false;
     let index = 0;
     const step = () => {
-      if (cancelled || index >= PREFETCH_ROUTES.length) return;
-      const target = PREFETCH_ROUTES[index++];
+      if (cancelled || index >= allowedPrefetchRoutes.length) return;
+      const target = allowedPrefetchRoutes[index++];
       try {
         router.prefetch(target);
       } catch {
         // ignore prefetch errors
       }
-      if (index < PREFETCH_ROUTES.length) {
+      if (index < allowedPrefetchRoutes.length) {
         if (typeof window.requestIdleCallback === "function") {
           window.requestIdleCallback(step, { timeout: 400 });
         } else {
@@ -499,7 +517,7 @@ export function ApplicationShell({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [router]);
+  }, [router, currentUser.isTechnician]);
 
   const businessName =
     activeBranchProfile?.businessName ||
@@ -1041,8 +1059,8 @@ export function ApplicationShell({
           </div>
         </header>
 
-        {/* Paket Bitiş Uyarı Şeridi (<= 7 Gün) */}
-        {remainingDays <= 7 && !isExpired && (
+        {/* Paket Bitiş Uyarı Şeridi (<= 7 Gün - Yalnızca Yönetici) */}
+        {!currentUser.isTechnician && remainingDays <= 7 && !isExpired && (
           <div
             style={{
               background: "#fffbeb",
@@ -1111,24 +1129,41 @@ export function ApplicationShell({
           onClick={() => selectPath("/app")}
         >
           <LayoutDashboard size={20} />
-          Bugün
+          {currentUser.isTechnician ? "Hızlı Mod" : "Bugün"}
         </Link>
         <Link
-          href="/app/work-orders"
+          href={currentUser.isTechnician ? "/app/my-jobs" : "/app/work-orders"}
           prefetch={true}
-          onClick={() => selectPath("/app/work-orders")}
+          onClick={() =>
+            selectPath(
+              currentUser.isTechnician ? "/app/my-jobs" : "/app/work-orders",
+            )
+          }
         >
           <ClipboardList size={20} />
-          İşler
+          {currentUser.isTechnician ? "İşlerim" : "İşler"}
         </Link>
         <QuickActions mobile />
         <Link
-          href="/app/calendar"
+          href={currentUser.isTechnician ? "/app/work-orders" : "/app/calendar"}
           prefetch={true}
-          onClick={() => selectPath("/app/calendar")}
+          onClick={() =>
+            selectPath(
+              currentUser.isTechnician ? "/app/work-orders" : "/app/calendar",
+            )
+          }
         >
-          <CalendarDays size={20} />
-          <span>Takvim</span>
+          {currentUser.isTechnician ? (
+            <>
+              <Wrench size={20} />
+              <span>İş Emirleri</span>
+            </>
+          ) : (
+            <>
+              <CalendarDays size={20} />
+              <span>Takvim</span>
+            </>
+          )}
         </Link>
         <button onClick={() => setMenuOpen(true)}>
           <Menu size={20} />

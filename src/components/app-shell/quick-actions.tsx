@@ -229,18 +229,27 @@ function QuickActionsDialog({
                 <span>Tek formda kaydet</span>
                 <ArrowRight />
               </Link>
-              <button onClick={() => setAction("order")}>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false);
+                  setDrawerPlate("");
+                  setDrawerOpen(true);
+                }}
+              >
                 <ClipboardList />
                 <strong>Hızlı İş Emri</strong>
-                <span>Kayıtlı araçla başla</span>
+                <span>Tek ekranda araç &amp; iş kaydı</span>
                 <ArrowRight />
               </button>
-              <button onClick={() => setAction("payment")}>
-                <Wallet />
-                <strong>Tahsilat Al</strong>
-                <span>Açık bakiyeyi kapat</span>
-                <ArrowRight />
-              </button>
+              {!demo.currentUser.isTechnician && (
+                <button onClick={() => setAction("payment")}>
+                  <Wallet />
+                  <strong>Tahsilat Al</strong>
+                  <span>Açık bakiyeyi kapat</span>
+                  <ArrowRight />
+                </button>
+              )}
               <button onClick={() => setAction("appointment")}>
                 <CalendarDays />
                 <strong>Randevu Oluştur</strong>

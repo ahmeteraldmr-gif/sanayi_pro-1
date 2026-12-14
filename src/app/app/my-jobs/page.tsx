@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { MyJobs } from "@/components/work-orders/my-jobs";
 
-export default function MyJobsPage() {
-  redirect("/app/team");
+export default function Page() {
+  return <MyJobs />;
 }

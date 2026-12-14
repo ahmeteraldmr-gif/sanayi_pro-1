@@ -4,5 +4,6 @@ allowBuilds:
   '@prisma/engines': true
   prisma: true
   unrs-resolver: true
+  tesseract.js: false
 minimumReleaseAgeExclude:
   - '@electric-sql/pglite@0.5.11'

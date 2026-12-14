@@ -181,15 +181,24 @@ export function MyJobs() {
   const {
     orders,
     branchId,
+    currentUser,
     vehicleFor,
     customerFor,
     quickTechnicianAction,
   } = useDemo();
   const { data: operations } = useOperations();
   const technicians = operations.employees.filter((e) => e.active);
-  const [technicianId, setTechnician] = useState("mehmet");
+  const defaultTechId =
+    technicians.find(
+      (t) => t.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase(),
+    )?.id ??
+    technicians.find((t) => t.id === "mehmet")?.id ??
+    technicians[0]?.id ??
+    "mehmet";
+  const [selectedTechnicianId, setTechnician] = useState("");
+  const technicianId = selectedTechnicianId || defaultTechId;
   const currentTechnicianName =
-    technicians.find((t) => t.id === technicianId)?.name ?? "Usta";
+    technicians.find((t) => t.id === technicianId)?.name ?? currentUser.name ?? "Usta";
   const jobs = orders
     .filter(
       (order) =>
