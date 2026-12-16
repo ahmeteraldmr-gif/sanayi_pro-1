@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Brand } from "@/components/marketing/brand";
 import { RegisterForm } from "@/components/auth/register-form";
+import { backendConfigured, localAuthEnabled, onboardingConfigured } from "@/server/security";
 import {
   ClipboardCheck,
   Building2,
@@ -28,6 +29,9 @@ export default async function RegisterPage({
   searchParams?: Promise<{ plan?: string }>;
 }) {
   const resolved = searchParams ? await searchParams : {};
+  const serverReady = backendConfigured() && onboardingConfigured();
+  const demoMode = !serverReady && localAuthEnabled();
+  const registrationAvailable = serverReady || demoMode;
   const rawPlan = (resolved?.plan ?? "").trim().toLowerCase();
   const initialPlan =
     rawPlan === "baslangic" || rawPlan === "atolye" || rawPlan === "profesyonel"
@@ -136,7 +140,11 @@ export default async function RegisterPage({
               </p>
             </div>
 
-            <RegisterForm initialPlan={initialPlan} />
+            <RegisterForm
+              initialPlan={initialPlan}
+              registrationAvailable={registrationAvailable}
+              localDemoMode={demoMode}
+            />
           </div>
 
           {/* Alt Güven Unsurları */}

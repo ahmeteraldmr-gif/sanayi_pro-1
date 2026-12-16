@@ -26,10 +26,12 @@ interface LoginFormProps {
 
 export function LoginForm({
   configured = false,
-  demoEnabled = !configured,
+  demoEnabled = false,
   redirectTo,
 }: LoginFormProps) {
   const [state, action, pending] = useActionState(signInAction, null);
+  const signInAvailable = configured || demoEnabled;
+  const formDisabled = pending || !signInAvailable;
   const [showPassword, setShowPassword] = useState(false);
 
   // Standard account credentials
@@ -85,6 +87,36 @@ export function LoginForm({
   return (
     <form action={action} className="login-form" noValidate={false} suppressHydrationWarning>
       <input type="hidden" name="redirectTo" value={redirectTo || ""} />
+      {!signInAvailable && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="login-error-alert"
+        >
+          <AlertCircle className="login-error-icon" size={18} aria-hidden="true" />
+          <span>
+            Sunucu kimlik doğrulama ve veritabanı yapılandırılmamış. Canlı ortamda
+            giriş devre dışıdır; sunucu .env ayarlarını kontrol edin.
+          </span>
+        </div>
+      )}
+      {!configured && demoEnabled && (
+        <div
+          role="status"
+          style={{
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            borderRadius: 10,
+            padding: "9px 12px",
+            fontSize: "12px",
+            color: "#92400e",
+            lineHeight: 1.45,
+          }}
+        >
+          <strong>Yerel Demo Modu:</strong> Yalnızca bu tarayıcıda oluşturulan demo
+          hesapları ve oturumları geçerlidir.
+        </div>
+      )}
 
       {/* ==================================================================
           1. STANDART HESAP GİRİŞİ (İLK EKRANDA ÖNCELİKLİ)
@@ -106,7 +138,7 @@ export function LoginForm({
             autoComplete="username"
             required
             maxLength={254}
-            disabled={pending}
+            disabled={formDisabled}
             aria-invalid={!!state?.error}
             aria-describedby={state?.error ? "login-error-msg" : undefined}
             suppressHydrationWarning
@@ -145,7 +177,7 @@ export function LoginForm({
             autoComplete="current-password"
             required
             maxLength={1024}
-            disabled={pending}
+            disabled={formDisabled}
             aria-invalid={!!state?.error}
             aria-describedby={state?.error ? "login-error-msg" : undefined}
             suppressHydrationWarning
@@ -249,7 +281,7 @@ export function LoginForm({
 
       <button
         type="submit"
-        disabled={pending}
+        disabled={formDisabled}
         className="login-submit-btn"
         aria-busy={pending}
       >

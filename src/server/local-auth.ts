@@ -252,7 +252,14 @@ export async function localSignUp(input: {
     plan: input.plan,
     createdAt,
   };
-  (await cookies()).set(USERS_COOKIE, signPayload(JSON.stringify(users)), {
+  const signed = signPayload(JSON.stringify(users));
+  if (Buffer.byteLength(signed, "utf8") > 3800) {
+    return {
+      error:
+        "Yerel demo tarayıcı hesap kotası doldu. Lütfen tarayıcı çerezlerini temizleyin veya gerçek veritabanı bağlantısı kurun.",
+    };
+  }
+  (await cookies()).set(USERS_COOKIE, signed, {
     ...base,
     maxAge: 60 * 60 * 24 * 30,
   });

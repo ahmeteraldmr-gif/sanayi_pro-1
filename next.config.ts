@@ -25,7 +25,11 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_ENABLE_LOCAL_AUTH:
       process.env.SANAYIPRO_PRODUCTION_DEPLOY === "1"
         ? "0"
-        : (process.env.NEXT_PUBLIC_ENABLE_LOCAL_AUTH ?? "1"),
+        : process.env.NODE_ENV === "production"
+          ? process.env.SANAYIPRO_ALLOW_LOCAL_DEMO === "1"
+            ? "1"
+            : "0"
+          : (process.env.NEXT_PUBLIC_ENABLE_LOCAL_AUTH ?? "1"),
     NEXT_PUBLIC_BASE_PATH: basePath,
   },
   images: {

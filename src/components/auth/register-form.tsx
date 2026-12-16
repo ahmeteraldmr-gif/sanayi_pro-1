@@ -23,7 +23,15 @@ const PLAN_LABELS: Record<string, string> = {
   profesyonel: "Profesyonel Paket · 14 Gün Ücretsiz Deneme",
 };
 
-export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
+export function RegisterForm({
+  initialPlan = "",
+  registrationAvailable = false,
+  localDemoMode = false,
+}: {
+  initialPlan?: string;
+  registrationAvailable?: boolean;
+  localDemoMode?: boolean;
+}) {
   const [state, action, pending] = useActionState(signUpAction, null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -31,6 +39,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
   const [email, setEmail] = useState("");
   const [organizationName, setOrganizationName] = useState("");
   const [branchName, setBranchName] = useState("");
+  const formDisabled = pending || !registrationAvailable;
 
   if (state?.emailConfirmationRequired) {
     return (
@@ -55,6 +64,32 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
   return (
     <form action={action} className="register-form" noValidate={false}>
       <input type="hidden" name="selectedPlan" value={initialPlan} />
+      {!registrationAvailable && (
+        <div role="alert" className="register-error-alert" aria-live="polite">
+          <AlertCircle className="register-error-icon" size={18} aria-hidden="true" />
+          <span>
+            Sunucu veritabanı ve kimlik doğrulama yapılandırılmadığı için kayıt şu anda
+            kapalıdır. Canlı ortamda tarayıcı içi geçici hesap oluşturulmaz.
+          </span>
+        </div>
+      )}
+      {registrationAvailable && localDemoMode && (
+        <div
+          role="status"
+          style={{
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            borderRadius: 10,
+            padding: "10px 12px",
+            fontSize: "12.5px",
+            color: "#92400e",
+            lineHeight: 1.45,
+          }}
+        >
+          <strong>Yerel Demo Modu:</strong> Kayıt ve veriler yalnızca bu tarayıcıda tutulur;
+          gerçek sunucu veritabanına yazılmaz.
+        </div>
+      )}
       {initialPlan && PLAN_LABELS[initialPlan] && (
         <div
           style={{
@@ -87,7 +122,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
             autoComplete="name"
             required
             maxLength={100}
-            disabled={pending}
+            disabled={formDisabled}
             className="register-input"
           />
         </div>
@@ -110,7 +145,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
             autoComplete="email"
             required
             maxLength={254}
-            disabled={pending}
+            disabled={formDisabled}
             className="register-input"
           />
         </div>
@@ -133,7 +168,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
               required
               minLength={8}
               maxLength={1024}
-              disabled={pending}
+              disabled={formDisabled}
               className="register-input"
             />
             <button
@@ -162,7 +197,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
               required
               minLength={8}
               maxLength={1024}
-              disabled={pending}
+              disabled={formDisabled}
               className="register-input"
             />
             <button
@@ -194,7 +229,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
               placeholder="Örn: Yılmaz Oto Servis"
               required
               maxLength={120}
-              disabled={pending}
+              disabled={formDisabled}
               className="register-input"
             />
           </div>
@@ -215,7 +250,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
               placeholder="Örn: Merkez Şube"
               required
               maxLength={120}
-              disabled={pending}
+              disabled={formDisabled}
               className="register-input"
             />
           </div>
@@ -233,7 +268,7 @@ export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
       {/* Kayıt Ol Butonu */}
       <button
         type="submit"
-        disabled={pending}
+        disabled={formDisabled}
         className="register-submit-btn"
         aria-busy={pending}
       >

@@ -238,27 +238,26 @@ export function onboardingConfigured(env: Environment = process.env) {
 // Whenever NODE_ENV is "production", a real backend is configured, or a production
 // cloud environment is detected, SANAYIPRO_LOCAL_PREVIEW is unconditionally refused.
 export function localAuthEnabled(env: Environment = process.env) {
-  // If a real database backend is configured, or this is a production deployment, refuse local auth.
+  // If a real database backend is configured or production hardening flags are active, refuse local auth.
   if (
     backendConfigured(env) ||
     env.SANAYIPRO_PRODUCTION_DEPLOY === "1" ||
     process.env.SANAYIPRO_PRODUCTION_DEPLOY === "1" ||
+    env.SANAYIPRO_REQUIRE_BACKEND === "1" ||
+    process.env.SANAYIPRO_REQUIRE_BACKEND === "1" ||
     env.VERCEL_ENV === "production"
   ) {
     return false;
   }
 
-  // When a test explicitly tests isolated production environment without local auth enabled:
-  if (
-    env !== process.env &&
-    env.NODE_ENV === "production" &&
-    env.ENABLE_LOCAL_AUTH !== "1" &&
-    env.NEXT_PUBLIC_ENABLE_LOCAL_AUTH !== "1"
-  ) {
-    return false;
+  // Production builds/runtime must fail closed by default when DB/Auth config is missing
+  // so accounts/records are never silently stored in browser cookies/localStorage.
+  // Standalone demo deployments must explicitly opt in with SANAYIPRO_ALLOW_LOCAL_DEMO=1.
+  if (env.NODE_ENV === "production") {
+    return env.SANAYIPRO_ALLOW_LOCAL_DEMO === "1";
   }
 
-  // When no backend is configured, allow local demo auth for development and standalone demo instances
+  // Local development without a configured backend uses cookie-based preview fallback.
   return true;
 }
 

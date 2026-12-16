@@ -17,6 +17,7 @@ import {
 import {
   getBackendConfigDiagnostics,
   isRealBackendRequired,
+  localAuthEnabled,
 } from "../../src/server/security";
 import {
   addWorkOrderLabor,
@@ -555,6 +556,45 @@ describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", 
       const teamSrc = await readFile("src/components/modules/team-calendar.tsx", "utf8");
       assert.ok(teamSrc.includes("safeDefaultRole"));
       assert.ok(teamSrc.includes("availableBranches"));
+    });
+
+    test("fails closed in unconfigured production unless SANAYIPRO_ALLOW_LOCAL_DEMO=1 is explicitly enabled", async () => {
+      assert.equal(localAuthEnabled({ NODE_ENV: "production" }), false);
+      assert.equal(
+        localAuthEnabled({ NODE_ENV: "production", SANAYIPRO_ALLOW_LOCAL_DEMO: "1" }),
+        true,
+      );
+      assert.equal(
+        localAuthEnabled({
+          NODE_ENV: "production",
+          SANAYIPRO_ALLOW_LOCAL_DEMO: "1",
+          SANAYIPRO_PRODUCTION_DEPLOY: "1",
+        }),
+        false,
+      );
+      assert.equal(
+        localAuthEnabled({
+          NODE_ENV: "production",
+          SANAYIPRO_ALLOW_LOCAL_DEMO: "1",
+          SANAYIPRO_REQUIRE_BACKEND: "1",
+        }),
+        false,
+      );
+
+      const registerPage = await readFile("src/app/register/page.tsx", "utf8");
+      assert.ok(registerPage.includes("registrationAvailable"));
+      assert.ok(registerPage.includes("localDemoMode"));
+
+      const registerForm = await readFile("src/components/auth/register-form.tsx", "utf8");
+      assert.ok(registerForm.includes("registrationAvailable = false"));
+      assert.ok(registerForm.includes("formDisabled"));
+
+      const loginForm = await readFile("src/components/auth/login-form.tsx", "utf8");
+      assert.ok(loginForm.includes("demoEnabled = false"));
+      assert.ok(loginForm.includes("signInAvailable"));
+
+      const localAuthSrc = await readFile("src/server/local-auth.ts", "utf8");
+      assert.ok(localAuthSrc.includes("USERS_COOKIE_MAX_BYTES") || localAuthSrc.includes("> 3800"));
     });
   });
 });

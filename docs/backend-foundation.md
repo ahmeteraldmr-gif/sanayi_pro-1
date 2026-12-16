@@ -63,6 +63,30 @@ Gerçek sunucu erişimi veya yerel değişkenler henüz yoksa canlı test **baş
 - Runtime DB credential'ı güvenilir sunucu sınırıdır. Supabase tarafından doğrulanmış subject, bu sınır içinde transaction-local JWT claim olarak DB'ye iletilir. Bu credential istemciye/SQL editörüne verilmemeli; user ID alan herhangi bir public RPC veya serbest SQL arayüzü eklenmemelidir. RLS, ele geçirilmiş bir server credential'ın kendi başına JWT imzasını doğrulayacağı anlamına gelmez.
 - Auth/tenant yanıtları `private, no-store` ve `Vary: Cookie` kullanır; protected routes ISR/full-route cache kullanmaz. React `cache()` yalnız tek server request içinde kullanılır; Prisma pool process-wide olabilir, kullanıcı/tenant context'i olamaz.
 
+## Canlı kurulum ve ortam değişkeni kontrol listesi
+
+Canlı ortamda (`NODE_ENV=production`) veritabanı/Auth ayarları eksikse uygulama artık sessizce tarayıcı-içi demo hesabına düşmez (**fail-closed**): `/sanayipro/api/ready/` `503` ve `mode: "unconfigured"` döner, kayıt/giriş formları da kilitlenir. Yalnızca bilinçli bir tarayıcı demosu çalıştırılacaksa `SANAYIPRO_ALLOW_LOCAL_DEMO=1` açıkça verilmelidir.
+
+| Değişken | Kapsam | Açıklama |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Build + Runtime | İstemci ve sunucu Auth adresi; değiştikten sonra `pnpm run build` gerekir |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Build + Runtime | Supabase publishable/anon anahtarı; değiştikten sonra `pnpm run build` gerekir |
+| `DATABASE_URL` | Yalnızca Runtime | `sanayipro_runtime` rolü, `schema=sanayipro`, `sslmode=verify-full` |
+| `ONBOARDING_DATABASE_URL` | Yalnızca Runtime | `sanayipro_onboarding` rolü (kayıt sırasında INSERT-only / RLS) |
+| `MIGRATION_DATABASE_URL` | Yalnızca CLI/Migration | `sanayipro_migrator` rolü; runtime ortamda tutulmaz |
+| `SANAYIPRO_PRODUCTION_DEPLOY` | Build + Runtime | Gerçek canlı kurulumda `1`; yerel demo fallback'ini tamamen kapatır |
+| `SANAYIPRO_REQUIRE_BACKEND` | Yalnızca Runtime | `1` olduğunda backend zorunlu tutulur (`503 unconfigured`) |
+| `SANAYIPRO_ALLOW_LOCAL_DEMO` | Build + Runtime (Demo) | Yalnızca DB'siz demo sunucusu için `1`; gerçek canlıda tanımlanmaz |
+
+Kurulum sırası:
+
+1. Sunucuda `.env.local` (veya ortam değişkenleri) içine değişkenleri girin; örnek değer veya şifreleri repoya yazmayın.
+2. İlk kurulumda veritabanında `prisma/bootstrap.sql` ile şema/rolleri hazırlayın ve `MIGRATION_DATABASE_URL` tanımlıyken `pnpm db:migrate` çalıştırın.
+3. Platform yöneticisi gerekiyorsa ilgili kullanıcıyı `sanayipro.platform_admins` tablosuna ekleyin.
+4. `NEXT_PUBLIC_*` veya `SANAYIPRO_PRODUCTION_DEPLOY` değiştiyse mutlaka `pnpm run build` ile production build alın.
+5. Uygulama sürecini `bash scripts/pm2-watchdog.sh --restart` ile yeniden başlatın.
+6. `/sanayipro/api/ready/` endpoint'inden HTTP `200`, `"ready": true`, `"mode": "database"`, `"databasePersistence": true` yanıtını doğrulayın.
+
 ## Güvenlik testleri
 
 ```sh

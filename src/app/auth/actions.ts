@@ -85,8 +85,16 @@ export async function signInAction(
     return { error: LOGIN_ERROR };
   }
 
-  // When a real backend is not configured, use isolated local preview auth
-  if (!backendConfigured()) return localSignIn(email, password, redirectTo);
+  // When a real backend is not configured, use local preview auth ONLY if explicitly allowed
+  if (!backendConfigured()) {
+    if (!localAuthEnabled()) {
+      return {
+        error:
+          "Sunucu kimlik doğrulama ve veritabanı bağlantısı yapılandırılmamış. Giriş yapılamıyor.",
+      };
+    }
+    return localSignIn(email, password, redirectTo);
+  }
 
   let target = "/auth/tenant";
   try {
@@ -179,8 +187,22 @@ export async function signUpAction(
     return { error: "Girilen bilgiler çok uzun. Lütfen kısaltın." };
   }
 
-  if (!backendConfigured())
-    return localSignUp({ fullName, email, password, organizationName, branchName, plan: selectedPlan });
+  if (!backendConfigured()) {
+    if (!localAuthEnabled()) {
+      return {
+        error:
+          "Sunucu veritabanı ve kimlik doğrulama yapılandırılmamış. Üretim ortamında tarayıcıya yerel kayıt açılmaz.",
+      };
+    }
+    return localSignUp({
+      fullName,
+      email,
+      password,
+      organizationName,
+      branchName,
+      plan: selectedPlan,
+    });
+  }
 
   // Never create an Auth user we are unable to provision a workspace for.
   if (!onboardingConfigured()) {
