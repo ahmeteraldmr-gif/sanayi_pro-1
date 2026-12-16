@@ -32,7 +32,6 @@ import { CreateRecordForm } from "@/components/records/create-record-form";
 import { PlateScannerModal } from "@/components/plate-reader/plate-scanner-modal";
 import { SERVICE_TEMPLATES } from "@/components/app-shell/quick-flow-drawer";
 import {
-  branchName,
   defaultAppointmentTime,
   formatPlate,
   isActive,
@@ -68,9 +67,9 @@ export function IntakeWizard({
     customers,
     orders,
     branchId,
+    branchLabel,
     acceptVehicleAsync,
     activeBranchProfile,
-    activeTenantInfo,
   } = useDemo();
   const intakeTemplates = activeBranchProfile?.quickActions?.length
     ? activeBranchProfile.quickActions.map((qa) => ({
@@ -265,7 +264,7 @@ export function IntakeWizard({
         <div>
           <p className="app-overline">GÜNLÜK OPERASYON</p>
           <h1>Yeni Araç Kabul</h1>
-          <p>{activeTenantInfo?.branchName || branchName(branchId)} · Araç Kabul</p>
+          <p>{branchLabel(branchId)} · Araç Kabul</p>
         </div>
         <Dialog>
           <DialogTrigger asChild>
@@ -900,7 +899,7 @@ export function IntakeWizard({
           )}
           <div>
             <span>Şube</span>
-            <strong>{branchName(branchId)}</strong>
+            <strong>{branchLabel(branchId)}</strong>
           </div>
           <div>
             <span>Tamamlanan adım</span>

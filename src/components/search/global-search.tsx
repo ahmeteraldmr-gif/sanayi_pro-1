@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
-  branchName,
   formatPlate,
   isActive,
   normalizeSearch,
@@ -53,8 +52,15 @@ const QuickFlowDrawer = dynamic(
 export function GlobalSearch() {
   const router = useRouter();
   const { data: operations } = useOperations();
-  const { orders, branchId, customers, vehicles, customerFor, technicianFor } =
-    useDemo();
+  const {
+    orders,
+    branchId,
+    branchLabel,
+    customers,
+    vehicles,
+    customerFor,
+    technicianFor,
+  } = useDemo();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -413,7 +419,7 @@ export function GlobalSearch() {
                                 : "SON İŞ EMRİ"}
                             </span>
                             <span className="app-search-branch">
-                              {branchName(order.branchId)}
+                              {branchLabel(order.branchId)}
                             </span>
                             <strong>#{order.id}</strong>
                             <StatusBadge status={order.status} short />

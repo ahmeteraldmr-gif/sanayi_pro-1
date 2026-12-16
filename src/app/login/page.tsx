@@ -180,8 +180,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               ) : null}
             </div>
 
-            <LoginErrorBoundary redirectTo={redirectTo}>
-              <Suspense fallback={<LoginStaticFallback redirectTo={redirectTo} />}>
+            <LoginErrorBoundary redirectTo={redirectTo} demoEnabled={demoEnabled}>
+              <Suspense fallback={<LoginStaticFallback redirectTo={redirectTo} demoEnabled={demoEnabled} />}>
                 <LoginForm configured={configured} demoEnabled={demoEnabled} redirectTo={redirectTo} />
               </Suspense>
             </LoginErrorBoundary>

@@ -73,7 +73,8 @@ export async function signInAction(
   void previous;
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
-  const redirectTo = sanitizeRedirectUrl(String(form.get("redirectTo") ?? ""));
+  const rawRedirect = String(form.get("redirectTo") ?? "").trim();
+  const redirectTo = rawRedirect ? sanitizeRedirectUrl(rawRedirect, "") : "";
 
   if (
     email.length > 254 ||

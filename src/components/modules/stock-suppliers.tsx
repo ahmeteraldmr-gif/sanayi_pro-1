@@ -32,27 +32,39 @@ import {
 export function StockEntry({
   partId,
   correction = false,
+  mode,
   trigger,
 }: {
   partId?: string;
   correction?: boolean;
+  mode?: "entry" | "out" | "count";
   trigger?: ReactNode;
 }) {
   const { data, update } = useOperations();
   const demo = useDemo();
   const parts = data.parts.filter((p) => p.branchId === demo.branchId);
+  const effectiveMode: "entry" | "out" | "count" =
+    mode ?? (correction ? "count" : "entry");
+  const isOut = effectiveMode === "out";
+  const isCount = effectiveMode === "count";
   return (
     <EntryForm
-      title={correction ? "Stok Düzeltmesi" : "Stok Girişi"}
+      title={
+        isCount ? "Stok Düzeltmesi" : isOut ? "Stok Çıkışı" : "Stok Girişi"
+      }
       description={
-        correction
+        isCount
           ? "Sayım sonrası gerçek fiziksel stok miktarını güncelleyin."
-          : "Tedarikçiden gelen yeni parça miktarını stoğa ekleyin."
+          : isOut
+            ? "Kullanılabilir stoktan düşülecek çıkış miktarını kaydedin."
+            : "Tedarikçiden gelen yeni parça miktarını stoğa ekleyin."
       }
       trigger={
         trigger ??
-        (correction ? (
+        (isCount ? (
           <Button variant="outline">Stok Düzeltmesi</Button>
+        ) : isOut ? (
+          <Button variant="outline" data-tour="stock-out-trigger">Stok Çıkışı</Button>
         ) : (
           <Button variant="outline" data-tour="stock-entry-trigger">Stok Girişi</Button>
         ))
@@ -65,74 +77,104 @@ export function StockEntry({
           value: partId,
           options: parts.map((p) => ({
             value: p.id,
-            label: `${p.name} · ${p.code}`,
+            label: `${p.name} · ${p.code} (${p.physical - p.reserved} adet)`,
           })),
         },
         {
           name: "quantity",
-          label: correction ? "Sayılan fiziksel stok" : "Giriş miktarı",
+          label: isCount
+            ? "Sayılan fiziksel stok"
+            : isOut
+              ? "Çıkış miktarı"
+              : "Giriş miktarı",
           type: "number",
-          min: correction ? 0 : 1,
+          min: isCount ? 0 : 1,
           step: "1",
           required: true,
         },
         {
           name: "note",
-          label: correction ? "Düzeltme nedeni" : "Açıklama",
-          required: correction,
+          label: isCount ? "Düzeltme nedeni" : "Açıklama",
+          required: isCount,
         },
       ]}
-      onSave={(v) => {
+      onSave={async (v) => {
         const part = data.parts.find((p) => p.id === v.part);
         const n = Number(v.quantity);
         if (
           !part ||
           !Number.isInteger(n) ||
-          n < (correction ? part.reserved : 1)
-        )
+          n < (isCount ? part.reserved : 1)
+        ) {
           return "Miktarı kontrol edin. Fiziksel stok rezervasyondan az olamaz.";
-        const prevParts = data.parts;
-        const prevMovements = data.movements;
+        }
+        if (isOut && n > part.physical - part.reserved) {
+          return "Kullanılabilir stok miktarı çıkış için yetersiz.";
+        }
+
+        const defaultNote = isCount
+          ? "Sayım düzeltmesi"
+          : isOut
+            ? "Stok çıkışı"
+            : "Stok girişi";
+        const noteText = v.note.trim() || defaultNote;
+
+        if (!demo.isDemo) {
+          const res = await persistAdjustInventoryStockAction({
+            inventoryItemId: part.id,
+            mode: effectiveMode,
+            quantity: n,
+            note: noteText,
+          });
+          if (!res.ok) {
+            demo.announce(res.error);
+            return res.error;
+          }
+          const serverQty = res.data.stockQty;
+          const serverDelta = res.data.delta;
+          update((s) => ({
+            ...s,
+            parts: s.parts.map((p) =>
+              p.id === part.id ? { ...p, physical: serverQty } : p,
+            ),
+            movements: [
+              {
+                id: crypto.randomUUID(),
+                partId: part.id,
+                amount: serverDelta,
+                at: new Date().toISOString(),
+                note: noteText,
+              },
+              ...s.movements,
+            ],
+          }));
+          demo.announce(isOut ? "Stok çıkışı kaydedildi." : "Stok güncellendi.");
+          return;
+        }
+
+        const nextPhysical = isCount
+          ? n
+          : isOut
+            ? part.physical - n
+            : part.physical + n;
+        const delta = nextPhysical - part.physical;
         update((s) => ({
           ...s,
           parts: s.parts.map((p) =>
-            p.id === part.id
-              ? { ...p, physical: correction ? n : p.physical + n }
-              : p,
+            p.id === part.id ? { ...p, physical: nextPhysical } : p,
           ),
           movements: [
             {
               id: crypto.randomUUID(),
               partId: part.id,
-              amount: correction ? n - part.physical : n,
+              amount: delta,
               at: new Date().toISOString(),
-              note: v.note || "Stok girişi",
+              note: noteText,
             },
             ...s.movements,
           ],
         }));
-        if (!demo.isDemo) {
-          void persistAdjustInventoryStockAction({
-            inventoryItemId: part.id,
-            mode: correction ? "count" : "entry",
-            quantity: n,
-            note: v.note || (correction ? "Sayım düzeltmesi" : "Stok girişi"),
-          })
-            .then((res) => {
-              if (!res.ok) {
-                update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-                demo.announce(res.error);
-              } else {
-                demo.announce("Stok güncellendi.");
-              }
-            })
-            .catch(() => {
-              update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-              demo.announce("Sunucu bağlantısı kesildi. Stok hareketi kaydedilemedi.");
-            });
-          return;
-        }
-        demo.announce("Stok güncellendi.");
+        demo.announce(isOut ? "Stok çıkışı kaydedildi." : "Stok güncellendi.");
       }}
     />
   );
@@ -318,16 +360,18 @@ export function StockPage({
           part ? (
             <div className="module-actions">
               <StockEntry partId={id} />
+              <StockEntry partId={id} mode="out" />
               <StockEntry partId={id} correction />
             </div>
           ) : (
             <div className="module-actions">
               <StockEntry />
+              <StockEntry mode="out" />
               <EntryForm
                 title="Parça Ekle"
                 description="Şube envanterine yeni yedek parça veya sarf malzemesi tanımlayın."
                 fields={fields}
-                onSave={(v) => {
+                onSave={async (v) => {
                   if (!v.name.trim() || !v.code.trim())
                     return "Parça adı ve kodunu girin.";
                   if (
@@ -343,68 +387,91 @@ export function StockPage({
                     !Number.isInteger(Number(v.minimum))
                   )
                     return "Stok ve minimum tam sayı olmalı.";
+                  const candidateId = crypto.randomUUID();
+                  const physicalQty = Number(v.physical);
+                  const minQty = Number(v.minimum);
+                  const unitPrice = Number(v.price);
+                  const unitCost = Number(v.cost);
+                  const skuText = v.code.trim().toUpperCase();
+                  const nameText = v.name.trim();
+
+                  if (!demo.isDemo) {
+                    const res = await persistCreateInventoryItemAction({
+                      id: candidateId,
+                      supplierId: v.supplierId || null,
+                      sku: skuText,
+                      name: nameText,
+                      stockQty: physicalQty,
+                      minStockQty: minQty,
+                      unitPrice,
+                      unitCost,
+                    });
+                    if (!res.ok) {
+                      demo.announce(res.error);
+                      return res.error;
+                    }
+                    const createdPart: StockPart = {
+                      id: res.data.id,
+                      name: res.data.name,
+                      code: res.data.sku,
+                      physical: res.data.stock_qty,
+                      reserved: 0,
+                      minimum: minQty,
+                      price: Number(res.data.unit_price),
+                      cost: Number(res.data.unit_cost),
+                      supplierId: v.supplierId,
+                      branchId: demo.branchId,
+                    };
+                    update((s) => ({
+                      ...s,
+                      parts: [...s.parts, createdPart],
+                      movements:
+                        createdPart.physical > 0
+                          ? [
+                              {
+                                id: crypto.randomUUID(),
+                                partId: createdPart.id,
+                                amount: createdPart.physical,
+                                at: new Date().toISOString(),
+                                note: "Stok açılış girişi",
+                              },
+                              ...s.movements,
+                            ]
+                          : s.movements,
+                    }));
+                    demo.announce("Parça kaydedildi.");
+                    return;
+                  }
+
                   const newPart: StockPart = {
-                    id: crypto.randomUUID(),
-                    name: v.name.trim(),
+                    id: candidateId,
+                    name: nameText,
                     code: v.code.trim(),
-                    physical: Number(v.physical),
+                    physical: physicalQty,
                     reserved: 0,
-                    minimum: Number(v.minimum),
-                    price: Number(v.price),
-                    cost: Number(v.cost),
+                    minimum: minQty,
+                    price: unitPrice,
+                    cost: unitCost,
                     supplierId: v.supplierId,
                     branchId: demo.branchId,
                   };
-                  const prevParts = data.parts;
-                  const prevMovements = data.movements;
                   update((s) => ({
                     ...s,
                     parts: [...s.parts, newPart],
-                    movements: [
-                      {
-                        id: crypto.randomUUID(),
-                        partId: newPart.id,
-                        amount: newPart.physical,
-                        at: new Date().toISOString(),
-                        note: "Stok açılışı",
-                      },
-                      ...s.movements,
-                    ],
+                    movements:
+                      newPart.physical > 0
+                        ? [
+                            {
+                              id: crypto.randomUUID(),
+                              partId: newPart.id,
+                              amount: newPart.physical,
+                              at: new Date().toISOString(),
+                              note: "Stok açılışı",
+                            },
+                            ...s.movements,
+                          ]
+                        : s.movements,
                   }));
-                  if (!demo.isDemo) {
-                    void persistCreateInventoryItemAction({
-                      supplierId: newPart.supplierId || null,
-                      sku: newPart.code,
-                      name: newPart.name,
-                      stockQty: newPart.physical,
-                      minStockQty: newPart.minimum,
-                      unitPrice: newPart.price,
-                      unitCost: newPart.cost,
-                    })
-                      .then((res) => {
-                        if (!res.ok) {
-                          update((s) => ({
-                            ...s,
-                            parts: prevParts,
-                            movements: prevMovements,
-                          }));
-                          demo.announce(res.error);
-                        } else {
-                          demo.announce("Parça kaydedildi.");
-                        }
-                      })
-                      .catch(() => {
-                        update((s) => ({
-                          ...s,
-                          parts: prevParts,
-                          movements: prevMovements,
-                        }));
-                        demo.announce(
-                          "Sunucu bağlantısı kesildi. Parça kaydedilemedi.",
-                        );
-                      });
-                    return;
-                  }
                   demo.announce("Parça kaydedildi.");
                 }}
               />
@@ -937,7 +1004,7 @@ export function SuppliersPage({ id }: { id?: string }) {
               ...f,
               value: supplier?.[f.name as keyof typeof supplier],
             }))}
-            onSave={(v) => {
+            onSave={async (v) => {
               if (v.name.trim().length < 2)
                 return "Firma adını kontrol edin.";
               const entry = {
@@ -947,37 +1014,40 @@ export function SuppliersPage({ id }: { id?: string }) {
                 phone: v.phone,
                 email: v.email,
               };
-              const prevSuppliers = data.suppliers;
+              if (!demo.isDemo) {
+                const res = await persistUpsertSupplierAction({
+                  id: entry.id,
+                  name: entry.name,
+                  contactName: entry.contact,
+                  phone: entry.phone,
+                  email: entry.email,
+                });
+                if (!res.ok) {
+                  demo.announce(res.error);
+                  return res.error;
+                }
+                const saved = {
+                  id: res.data.id,
+                  name: res.data.name,
+                  contact: res.data.contact_name ?? entry.contact,
+                  phone: res.data.phone ?? entry.phone,
+                  email: res.data.email ?? entry.email,
+                };
+                update((s) => ({
+                  ...s,
+                  suppliers: supplier
+                    ? s.suppliers.map((x) => (x.id === id ? saved : x))
+                    : [...s.suppliers, saved],
+                }));
+                demo.announce("Tedarikçi kaydedildi.");
+                return;
+              }
               update((s) => ({
                 ...s,
                 suppliers: supplier
                   ? s.suppliers.map((x) => (x.id === id ? entry : x))
                   : [...s.suppliers, entry],
               }));
-              if (!demo.isDemo) {
-                void persistUpsertSupplierAction({
-                  id: entry.id,
-                  name: entry.name,
-                  contactName: entry.contact,
-                  phone: entry.phone,
-                  email: entry.email,
-                })
-                  .then((res) => {
-                    if (!res.ok) {
-                      update((s) => ({ ...s, suppliers: prevSuppliers }));
-                      demo.announce(res.error);
-                    } else {
-                      demo.announce("Tedarikçi kaydedildi.");
-                    }
-                  })
-                  .catch(() => {
-                    update((s) => ({ ...s, suppliers: prevSuppliers }));
-                    demo.announce(
-                      "Sunucu bağlantısı kesildi. Tedarikçi kaydedilemedi.",
-                    );
-                  });
-                return;
-              }
               demo.announce("Tedarikçi kaydedildi.");
             }}
           />

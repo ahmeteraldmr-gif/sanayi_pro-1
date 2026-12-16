@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import { PhotoEntry, PartRequestEntry } from "./order-entry-actions";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
-  branchName,
   deliveryLabel,
   effectiveQuoteStatus,
   money,
@@ -44,7 +43,7 @@ export function WorkOrderDetail({
   id: string;
   initialTab?: DetailTab;
 }) {
-  const { orders, branchId, vehicleFor, customerFor, technicianFor, assignTechnician } = useDemo();
+  const { orders, branchId, branchLabel, vehicleFor, customerFor, technicianFor, assignTechnician } = useDemo();
   const { data: operations } = useOperations();
   const activeTechnicians = operations.employees.filter((e) => e.active);
   const foundOrder = orders.find((item) => item.id.toUpperCase() === id.toUpperCase());
@@ -89,6 +88,9 @@ export function WorkOrderDetail({
     .reduce((sum, part) => sum + part.historicCost * part.quantity, 0);
 
   const remainingBalance = order.total - order.paid;
+  const displayOrderCode = order.id.toUpperCase().startsWith("WO-")
+    ? `#${order.id}`
+    : `#WO-${order.id}`;
 
   function navigateTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next = index;
@@ -112,7 +114,7 @@ export function WorkOrderDetail({
           İş Emirleri
         </Link>
         <span>/</span>
-        <span className="app-breadcrumb-id">#WO-{order.id}</span>
+        <span className="app-breadcrumb-id">{displayOrderCode}</span>
       </div>
 
       <header className="app-order-compact-header">
@@ -125,7 +127,7 @@ export function WorkOrderDetail({
               <Link href={`/app/vehicles/${vehicle.id}`} className="app-order-vehicle-name">
                 {vehicle.model} {vehicle.year ? `· ${vehicle.year}` : ""}
               </Link>
-              <span className="app-order-code-tag">#WO-{order.id}</span>
+              <span className="app-order-code-tag">{displayOrderCode}</span>
             </div>
             <div className="app-order-submeta">
               <Link href={`/app/customers/${customer.id}`} className="app-customer-link">
@@ -140,7 +142,7 @@ export function WorkOrderDetail({
               )}
               <span className="app-branch-tag">
                 <MapPin size={13} />
-                <span>{branchName(order.branchId)}</span>
+                <span>{branchLabel(order.branchId)}</span>
               </span>
             </div>
           </div>
@@ -168,7 +170,7 @@ export function WorkOrderDetail({
 
       {branchId !== order.branchId && (
         <p className="app-inline-info">
-          Bu iş emri {branchName(order.branchId)} kaydıdır. Üst bardaki çalışma şubeniz farklı.
+          Bu iş emri {branchLabel(order.branchId)} kaydıdır. Üst bardaki çalışma şubeniz farklı.
         </p>
       )}
 

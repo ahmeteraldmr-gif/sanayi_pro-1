@@ -45,13 +45,25 @@ export function TeamPage({ id }: { id?: string }) {
   const [viewMode, setViewMode] = useState<"live" | "table">("live");
   const employee = data.employees.find((e) => e.id === id);
 
+  const availableBranches = demo.isDemo
+    ? branches.map((b) => ({
+        value: b.id,
+        label: data.settings[b.id] || b.name,
+      }))
+    : [{ value: demo.branchId, label: demo.branchLabel(demo.branchId) }];
+
+  const safeDefaultRole =
+    data.settings.userRole && data.settings.userRole !== "İşletme Sahibi"
+      ? data.settings.userRole
+      : "Usta";
+
   const fields: Field[] = [
     { name: "name", label: "Çalışan adı", required: true },
     {
       name: "role",
       label: "Rol",
       required: true,
-      value: data.settings.userRole,
+      value: safeDefaultRole,
       options: ["Usta", "Servis Danışmanı", "Muhasebe", "İşletme Sahibi"].map(
         (v) => ({ value: v, label: v }),
       ),
@@ -64,7 +76,7 @@ export function TeamPage({ id }: { id?: string }) {
       label: "Şube",
       required: true,
       value: demo.branchId,
-      options: branches.map((b) => ({ value: b.id, label: b.name })),
+      options: availableBranches,
     },
   ];
 
@@ -73,10 +85,48 @@ export function TeamPage({ id }: { id?: string }) {
       title="Çalışan Ekle"
       description="Yeni usta veya servis personelini şube ekibine kaydedin."
       fields={fields}
-      onSave={(v) => {
+      onSave={async (v) => {
         if (v.name.trim().length < 2) return "Çalışan adını kontrol edin.";
         const staffId = crypto.randomUUID();
-        const prevEmployees = data.employees;
+        const assignedBranch = availableBranches.some(
+          (b) => b.value === v.branchId,
+        )
+          ? (v.branchId as typeof demo.branchId)
+          : demo.branchId;
+
+        if (!demo.isDemo) {
+          const res = await persistCreateStaffAction({
+            id: staffId,
+            fullName: v.name.trim(),
+            roleTitle: v.role,
+            specialty: v.specialty,
+            phone: v.phone,
+            email: v.email,
+          });
+          if (!res.ok) {
+            demo.announce(res.error);
+            return res.error;
+          }
+          update((s) => ({
+            ...s,
+            employees: [
+              ...s.employees,
+              {
+                id: res.data.id || staffId,
+                name: res.data.full_name || v.name.trim(),
+                role: res.data.role_title || v.role,
+                specialty: v.specialty,
+                phone: v.phone,
+                email: v.email,
+                branchId: assignedBranch,
+                active: true,
+              },
+            ],
+          }));
+          demo.announce("Çalışan kaydedildi.");
+          return;
+        }
+
         update((s) => ({
           ...s,
           employees: [
@@ -88,36 +138,11 @@ export function TeamPage({ id }: { id?: string }) {
               specialty: v.specialty,
               phone: v.phone,
               email: v.email,
-              branchId: v.branchId as typeof demo.branchId,
+              branchId: assignedBranch,
               active: true,
             },
           ],
         }));
-        if (!demo.isDemo) {
-          void persistCreateStaffAction({
-            id: staffId,
-            fullName: v.name.trim(),
-            roleTitle: v.role,
-            specialty: v.specialty,
-            phone: v.phone,
-            email: v.email,
-          })
-            .then((res) => {
-              if (!res.ok) {
-                update((s) => ({ ...s, employees: prevEmployees }));
-                demo.announce(res.error);
-              } else {
-                demo.announce("Çalışan kaydedildi.");
-              }
-            })
-            .catch(() => {
-              update((s) => ({ ...s, employees: prevEmployees }));
-              demo.announce(
-                "Sunucu bağlantısı kesildi. Çalışan kaydedilemedi.",
-              );
-            });
-          return;
-        }
         demo.announce("Çalışan kaydedildi.");
       }}
     />
@@ -221,23 +246,14 @@ export function TeamPage({ id }: { id?: string }) {
                   ],
                 },
               ]}
-              onSave={(v) => {
-                const prevEmployees = data.employees;
-                update((s) => ({
-                  ...s,
-                  employees: s.employees.map((e) =>
-                    e.id === id
-                      ? {
-                          ...e,
-                          ...v,
-                          branchId: v.branchId as typeof e.branchId,
-                          active: v.active === "Aktif",
-                        }
-                      : e,
-                  ),
-                }));
+              onSave={async (v) => {
+                const assignedBranch = availableBranches.some(
+                  (b) => b.value === v.branchId,
+                )
+                  ? (v.branchId as typeof employee.branchId)
+                  : demo.branchId;
                 if (!demo.isDemo && id) {
-                  void persistUpdateStaffAction({
+                  const res = await persistUpdateStaffAction({
                     staffId: id,
                     fullName: v.name.trim(),
                     roleTitle: v.role,
@@ -245,23 +261,25 @@ export function TeamPage({ id }: { id?: string }) {
                     phone: v.phone,
                     email: v.email,
                     active: v.active === "Aktif",
-                  })
-                    .then((res) => {
-                      if (!res.ok) {
-                        update((s) => ({ ...s, employees: prevEmployees }));
-                        demo.announce(res.error);
-                      } else {
-                        demo.announce("Çalışan güncellendi.");
-                      }
-                    })
-                    .catch(() => {
-                      update((s) => ({ ...s, employees: prevEmployees }));
-                      demo.announce(
-                        "Sunucu bağlantısı kesildi. Çalışan güncellenemedi.",
-                      );
-                    });
-                  return;
+                  });
+                  if (!res.ok) {
+                    demo.announce(res.error);
+                    return res.error;
+                  }
                 }
+                update((s) => ({
+                  ...s,
+                  employees: s.employees.map((e) =>
+                    e.id === id
+                      ? {
+                          ...e,
+                          ...v,
+                          branchId: assignedBranch,
+                          active: v.active === "Aktif",
+                        }
+                      : e,
+                  ),
+                }));
                 demo.announce("Çalışan güncellendi.");
               }}
             />
@@ -315,9 +333,7 @@ export function TeamPage({ id }: { id?: string }) {
               </div>
               <div>
                 <dt>Şube</dt>
-                <dd>
-                  {branches.find((b) => b.id === employee.branchId)?.name}
-                </dd>
+                <dd>{demo.branchLabel(employee.branchId)}</dd>
               </div>
               <div>
                 <dt>Uzmanlık</dt>

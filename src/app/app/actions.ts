@@ -240,6 +240,7 @@ export async function persistUseInventoryPartAction(input: {
 }
 
 export async function persistCreateInventoryItemAction(input: {
+  id?: string;
   supplierId?: string | null;
   sku: string;
   name: string;
@@ -471,7 +472,7 @@ export async function persistAttachFaultToWorkOrderAction(input: {
 
 export async function persistAdjustInventoryStockAction(input: {
   inventoryItemId: string;
-  mode: "entry" | "count";
+  mode: "entry" | "out" | "count";
   quantity: number;
   unitCost?: number;
   unitPrice?: number;

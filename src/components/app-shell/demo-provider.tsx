@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   allowedTransitions,
+  branchName,
   statuses,
   vehicles as initialVehicles,
   formatPlate,
@@ -117,6 +118,7 @@ export function useNotice() {
 
 type DemoContextValue = {
   isDemo: boolean;
+  branchLabel: (id?: BranchId) => string;
   technicianFor: (id: string) => { id: string; name: string; initials: string };
   updateOrder: (id: string, update: Partial<WorkOrder>) => void;
   assignTechnician: (orderId: string, technicianId: string) => boolean;
@@ -572,6 +574,21 @@ function DemoState({
         lastService: null,
       },
     [vehicleMap],
+  );
+
+  const branchLabel = useCallback(
+    (id?: BranchId) => {
+      const target = id ?? branchId;
+      if (!isDemoMode) {
+        return (
+          activeTenantInfo?.branchName ||
+          operations.settings.dortyol ||
+          "Merkez Şube"
+        );
+      }
+      return operations.settings[target] || branchName(target);
+    },
+    [isDemoMode, branchId, activeTenantInfo?.branchName, operations.settings],
   );
 
   const customerFor = useCallback(
@@ -1607,7 +1624,11 @@ function DemoState({
         return { vehicle, customer };
       }
 
-      announce("Müşteri ve araç başarıyla kaydedildi.");
+      announce(
+        serverBackendReady
+          ? "Müşteri ve araç veritabanına kaydedildi."
+          : "Yalnızca bu tarayıcıya kaydedildi (sunucu veritabanı bağlı değil).",
+      );
       return { vehicle, customer };
     },
     [canPersistLocally, isDemoMode, serverBackendReady, setCustomers, setVehicles, announce],
@@ -1956,7 +1977,11 @@ function DemoState({
         });
         return { orderId: id };
       }
-      announce(`${vehicle.plate} için ${id} oluşturuldu.`);
+      announce(
+        serverBackendReady
+          ? `${vehicle.plate} için ${id} oluşturuldu.`
+          : `${vehicle.plate} için ${id} yalnızca bu tarayıcıya kaydedildi (DB bağlı değil).`,
+      );
       return { orderId: id };
     },
     [canPersistLocally, isDemoMode, serverBackendReady, technicians, branchId, userName, setOrders, announce],
@@ -2970,6 +2995,7 @@ function DemoState({
   const contextValue = useMemo<DemoContextValue>(
     () => ({
       isDemo: isDemoMode,
+      branchLabel,
       technicianFor,
       updateOrder,
       assignTechnician,
@@ -3020,6 +3046,7 @@ function DemoState({
     }),
     [
       isDemoMode,
+      branchLabel,
       currentUser,
       activeBranchProfile,
       activeTenantInfo,

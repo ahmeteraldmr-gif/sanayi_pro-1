@@ -87,13 +87,17 @@ export type ServerWorkspaceSnapshot = {
 function prismaTxToSqlClient(tx: TenantTransaction): OperationalSqlClient {
   return {
     async query<R = Record<string, unknown>>(text: string, values: unknown[] = []) {
-      const parts = text.split(/\$\d+/g);
+      const parts: string[] = [];
       const interpolated: unknown[] = [];
-      for (let i = 0; i < values.length; i++) {
-        interpolated.push(values[i]);
+      const regex = /\$(\d+)/g;
+      let lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = regex.exec(text)) !== null) {
+        parts.push(text.slice(lastIndex, match.index));
+        interpolated.push(values[Number(match[1]) - 1]);
+        lastIndex = match.index + match[0].length;
       }
-      const query = Prisma.raw;
-      void query;
+      parts.push(text.slice(lastIndex));
       const sqlObj = new Prisma.Sql(parts, interpolated);
       const rows = await tx.$queryRaw<R[]>(sqlObj);
       return { rows };
@@ -422,13 +426,13 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
         phone: "",
         address: "",
         dortyol: tenant.branchName,
-        iskenderun: "Merkez",
+        iskenderun: "",
         currency: "TRY",
         minimum: "3",
         fuel: "25",
         notifications: "Açık",
         workflow: "Onay gerekli",
-        userRole: tenant.roleName || "İşletme Sahibi",
+        userRole: "Usta",
         checklist: "Zorunlu",
         vat: "20",
       },
@@ -718,6 +722,7 @@ export async function serverUseInventoryPart(input: {
 }
 
 export async function serverCreateInventoryItem(input: {
+  id?: string;
   supplierId?: string | null;
   sku: string;
   name: string;
@@ -885,7 +890,7 @@ export async function serverAddWorkOrderQuoteItem(input: {
   unitPrice: number;
   note?: string | null;
 }) {
-  return withTenantAuthorization("quotes.write", async (tx, tenant) =>
+  return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     addWorkOrderQuoteItem(prismaTxToSqlClient(tx), toActor(tenant), input),
   );
 }
@@ -895,7 +900,7 @@ export async function serverUpdateWorkOrderQuoteStatus(input: {
   status: string;
   channel?: string;
 }) {
-  return withTenantAuthorization("quotes.write", async (tx, tenant) =>
+  return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     updateWorkOrderQuoteStatus(prismaTxToSqlClient(tx), toActor(tenant), input),
   );
 }
@@ -905,7 +910,7 @@ export async function serverToggleWorkOrderQuoteItemStatus(input: {
   quoteItemId: string;
   nextStatus: "APPROVED" | "REJECTED";
 }) {
-  return withTenantAuthorization("quotes.write", async (tx, tenant) =>
+  return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     toggleWorkOrderQuoteItemStatus(
       prismaTxToSqlClient(tx),
       toActor(tenant),
@@ -959,7 +964,7 @@ export async function serverAttachFaultRecordToWorkOrder(input: {
 
 export async function serverAdjustInventoryStock(input: {
   inventoryItemId: string;
-  mode: "entry" | "count";
+  mode: "entry" | "out" | "count";
   quantity: number;
   unitCost?: number;
   unitPrice?: number;
@@ -977,7 +982,7 @@ export async function serverUpsertSupplier(input: {
   phone?: string;
   email?: string;
 }) {
-  return withTenantAuthorization("suppliers.write", async (tx, tenant) =>
+  return withTenantAuthorization("inventory.write", async (tx, tenant) =>
     upsertSupplier(prismaTxToSqlClient(tx), toActor(tenant), input),
   );
 }

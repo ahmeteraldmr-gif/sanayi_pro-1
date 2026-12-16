@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDemo } from "@/components/app-shell/demo-provider";
 import { useOperations } from "@/components/modules/operations-store";
-import { branchName, isActive, number } from "@/lib/demo-data";
+import { isActive, number } from "@/lib/demo-data";
 
 interface TechnicianQuickHomeProps {
   onOpenScanner: () => void;
@@ -31,6 +31,7 @@ export function TechnicianQuickHome({
   const {
     orders,
     branchId,
+    branchLabel,
     currentUser,
     activeBranchProfile,
     activeTenantInfo,
@@ -129,7 +130,7 @@ export function TechnicianQuickHome({
                 ? activeBranchProfile?.businessName
                 : activeTenantInfo?.organizationName) ||
                 operations.settings.business ||
-                branchName(branchId)}{" "}
+                branchLabel(branchId)}{" "}
               · Tek dokunuşla plaka okut ve iş emri aç
             </p>
           </div>

@@ -18,32 +18,12 @@ export async function GET() {
     const databaseState =
       diag.runtimeDb === "invalid" ? "invalid" : "not_configured";
 
-    if (diag.realBackendRequired) {
-      return NextResponse.json(
-        {
-          ok: false,
-          ready: false,
-          mode: "unconfigured",
-          backendRequired: true,
-          databasePersistence: false,
-          checks: {
-            auth: diag.auth,
-            database: databaseState,
-            onboarding: diag.onboardingDb,
-          },
-          release,
-          timestamp: Date.now(),
-        },
-        { status: 503, headers: NO_STORE_HEADERS },
-      );
-    }
-
     return NextResponse.json(
       {
-        ok: true,
-        ready: true,
-        mode: "local",
-        backendRequired: false,
+        ok: false,
+        ready: false,
+        mode: diag.realBackendRequired ? "unconfigured" : "local",
+        backendRequired: diag.realBackendRequired,
         databasePersistence: false,
         checks: {
           auth: diag.auth,
@@ -53,7 +33,7 @@ export async function GET() {
         release,
         timestamp: Date.now(),
       },
-      { status: 200, headers: NO_STORE_HEADERS },
+      { status: 503, headers: NO_STORE_HEADERS },
     );
   }
 

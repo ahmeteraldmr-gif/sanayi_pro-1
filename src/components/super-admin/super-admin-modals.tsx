@@ -24,7 +24,7 @@ interface NewBusinessModalProps {
 }
 
 export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusinessModalProps) {
-  const { packages, createBusiness } = useSuperAdmin();
+  const { packages, createBusiness, serverBackendReady } = useSuperAdmin();
   const [selectedPkg, setSelectedPkg] = useState<string>("pkg-pro");
   const [durationChoice, setDurationChoice] = useState<string>("365");
   const [customDays, setCustomDays] = useState<string>("30");
@@ -99,6 +99,25 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
         <DialogDescription className="text-xs text-slate-500 mb-1">
           SanayiPro platformuna yeni bir oto servis hesabı tanımlayın ve paket süresi verin.
         </DialogDescription>
+
+        {serverBackendReady ? (
+          <div
+            role="status"
+            className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 mb-2"
+          >
+            <strong>Canlı Veritabanı Modu:</strong> Güvenlik sınırları gereği yönetici şifresiyle
+            doğrudan hesap açma kapalıdır. Yeni işletmeler <code>/register</code> ekranından kendi
+            hesabıyla kayıt oluşturduğunda burada otomatik ve kalıcı olarak listelenir.
+          </div>
+        ) : (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 mb-2"
+          >
+            <strong>Tarayıcıya Özel Geçici Kayıt:</strong> Veritabanı bağlı olmadığı için bu işlem
+            yalnızca bu tarayıcıda saklanır ve başka tarayıcılarda görünmez.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="sa-dialog-form space-y-4">
           {/* 1. İŞLETME BİLGİLERİ */}
@@ -237,11 +256,15 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
             </DialogClose>
             <Button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || serverBackendReady}
               className="bg-purple-600 hover:bg-purple-700 text-white"
             >
               <CheckCircle2 size={16} className="mr-1" />{" "}
-              {submitting ? "Kaydediliyor..." : "İşletmeyi ve Paketi Kaydet"}
+              {serverBackendReady
+                ? "/register ile Kayıt Gerekli"
+                : submitting
+                  ? "Kaydediliyor..."
+                  : "Yalnızca Bu Tarayıcıya Kaydet"}
             </Button>
           </div>
         </form>

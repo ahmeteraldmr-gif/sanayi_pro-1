@@ -21,8 +21,8 @@ const groups:Record<string,{key:string;label:string;options?:string[];type?:stri
    {key:"address",label:"Adres"}
  ],
  "Abonelik":[],
- "Şubeler":[{key:"dortyol",label:"Dörtyol şube adı"},{key:"iskenderun",label:"İskenderun şube adı"}],
- "Kullanıcılar & Yetkiler":[{key:"userRole",label:"Varsayılan çalışan rolü",options:["Usta","Servis Danışmanı","Muhasebe","İşletme Sahibi"]}],
+ "Şubeler":[{key:"dortyol",label:"Merkez şube adı"},{key:"iskenderun",label:"İkinci şube adı"}],
+ "Kullanıcılar & Yetkiler":[{key:"userRole",label:"Varsayılan yeni çalışan rolü",options:["Usta","Servis Danışmanı","Muhasebe","İşletme Sahibi"]}],
  "İş Akışı":[{key:"workflow",label:"İşlem öncesi müşteri onayı",options:["Onay gerekli","Danışman kontrolü"]}],
  "Araç Kabul":[{key:"checklist",label:"Kabul kontrol listesi",options:["Zorunlu","İsteğe bağlı"]},{key:"fuel",label:"Varsayılan yakıt seviyesi (%)",type:"number"}],
  "Stok":[{key:"minimum",label:"Yeni parça için minimum stok",type:"number"}],
@@ -126,7 +126,10 @@ export function SettingsPage(){
           </div>
         ) : (
           <form key={tab} className="module-settings" onSubmit={e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;update(s=>({...s,settings:{...s.settings,...values}}));demo.announce("Ayarlar kaydedildi.");}}>
-            {groups[tab].map(f=><label key={f.key}>{f.label}{f.options?<select name={f.key} defaultValue={data.settings[f.key]}>{f.options.map(o=><option key={o}>{o}</option>)}</select>:<input name={f.key} type={f.type??"text"} min={f.type==="number"?0:undefined} max={f.key==="fuel"||f.key==="vat"?100:undefined} required={f.key==="business"||tab==="Şubeler"||f.type==="number"} maxLength={250} defaultValue={data.settings[f.key]}/>}</label>)}
+            {(tab === "Şubeler" && !demo.isDemo
+              ? [{ key: "dortyol", label: "Aktif şube adı" }]
+              : groups[tab]
+            ).map(f=><label key={f.key}>{f.label}{f.options?<select name={f.key} defaultValue={data.settings[f.key]}>{f.options.map(o=><option key={o}>{o}</option>)}</select>:<input name={f.key} type={f.type??"text"} min={f.type==="number"?0:undefined} max={f.key==="fuel"||f.key==="vat"?100:undefined} required={f.key==="business"||tab==="Şubeler"||f.type==="number"} maxLength={250} defaultValue={data.settings[f.key]}/>}</label>)}
             {tab==="Kullanıcılar & Yetkiler"&&<p className="app-tab-footnote">Çalışanların rol ve durumlarını <Link href="/app/team">Ekip</Link> ekranından düzenleyin. Bu tercih, sunucu erişim yetkilerini değiştirmez.</p>}
             <Button type="submit">Değişiklikleri Kaydet</Button>
           </form>

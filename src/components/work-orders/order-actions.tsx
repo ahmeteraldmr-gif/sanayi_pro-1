@@ -162,10 +162,29 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
               </select>
             </label>
             {blocked && (
-              <p className="app-inline-warning">
-                <CircleAlert size={17} />
-                Önce Teklif ve Onay sekmesinden müşteri onayını kaydedin.
-              </p>
+              <div
+                className="app-inline-warning"
+                style={{
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                  <CircleAlert size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>
+                    İşe başlamak için önce müşteri onayını kaydedin. Özet sekmesinden teklifi inceleyebilir veya onayı hemen buradan kaydedip işleme alabilirsiniz.
+                  </span>
+                </div>
+                <RecordApproval
+                  order={order}
+                  compact
+                  onApproved={() => {
+                    changeStatus(order.id, "IN_PROGRESS");
+                    setOpen(false);
+                  }}
+                />
+              </div>
             )}
             {requiresCheck && (
               <label className="app-checkbox-label">
@@ -281,9 +300,11 @@ export function AddNote({
 export function RecordApproval({
   order,
   compact = false,
+  onApproved,
 }: {
   order: WorkOrder;
   compact?: boolean;
+  onApproved?: () => void;
 }) {
   const { recordApproval } = useDemo();
   const [channel, setChannel] = useState("Telefon");
@@ -319,6 +340,7 @@ export function RecordApproval({
           onClick={() => {
             recordApproval(order.id, channel);
             setOpen(false);
+            onApproved?.();
           }}
         >
           Onayı Kaydet <Check />

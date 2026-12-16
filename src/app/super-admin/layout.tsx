@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { type ReactNode } from "react";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { SuperAdminProvider } from "@/lib/super-admin-provider";
 import { SuperAdminShell } from "@/components/super-admin/super-admin-shell";
-import { verifyPlatformAdmin } from "@/server/authorization";
+import {
+  listPlatformOrganizations,
+  verifyPlatformAdmin,
+} from "@/server/authorization";
+import { type PlatformBusiness } from "@/lib/super-admin-data";
 import { readLocalSession } from "@/server/local-auth";
 import { backendConfigured } from "@/server/security";
 import { createAuthClient } from "@/server/supabase";
@@ -17,12 +21,15 @@ export const metadata: Metadata = {
 };
 
 export default async function SuperAdminLayout({ children }: { children: ReactNode }) {
+  const backendReady = backendConfigured();
   const localSession = await readLocalSession();
+  let initialBusinesses: PlatformBusiness[] = [];
+
   if (localSession) {
     if (localSession.role !== "Süper Admin") {
       redirect("/app");
     }
-  } else if (backendConfigured()) {
+  } else if (backendReady) {
     let userId = "";
     try {
       const supabase = await createAuthClient();
@@ -31,20 +38,39 @@ export default async function SuperAdminLayout({ children }: { children: ReactNo
         redirect("/login?redirect=/sanayipro/super-admin/");
       }
       userId = data.user.id;
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err);
       redirect("/login?redirect=/sanayipro/super-admin/");
     }
     try {
       await verifyPlatformAdmin(userId);
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err);
+      console.error(
+        "[SuperAdminLayout] Platform admin verification failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       redirect("/app");
+    }
+    try {
+      initialBusinesses = await listPlatformOrganizations(userId);
+    } catch (err) {
+      console.error(
+        "[SuperAdminLayout] Failed to list organizations:",
+        err instanceof Error ? err.message : String(err),
+      );
+      initialBusinesses = [];
     }
   } else {
     redirect("/login?redirect=/sanayipro/super-admin/");
   }
 
   return (
-    <SuperAdminProvider localPersistenceEnabled={Boolean(localSession) && !backendConfigured()}>
+    <SuperAdminProvider
+      initialBusinesses={initialBusinesses}
+      serverBackendReady={backendReady}
+      localPersistenceEnabled={Boolean(localSession) && !backendReady}
+    >
       <SuperAdminShell>{children}</SuperAdminShell>
     </SuperAdminProvider>
   );

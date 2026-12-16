@@ -81,6 +81,54 @@ export function verifyPlatformAdmin(userId: string) {
     return rows[0];
   });
 }
+
+export async function listPlatformOrganizations(userId: string) {
+  return withVerifiedIdentity(userId, async (tx) => {
+    if (!isUuid(userId)) throw new AccessError("FORBIDDEN", 403);
+    const admin = await tx.$queryRaw<{ user_id: string; email: string }[]>`
+      SELECT user_id, email
+      FROM sanayipro.platform_admins
+      WHERE user_id = auth.uid() AND active = true
+      LIMIT 1
+    `;
+    if (!admin[0]) throw new AccessError("FORBIDDEN", 403);
+
+    const orgs = await tx.organization.findMany({
+      include: {
+        branches: {
+          orderBy: { createdAt: "asc" },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+
+    return orgs.map((org) => {
+      const startIso = org.createdAt.toISOString();
+      const endIso = new Date(org.createdAt.getTime() + 14 * 86_400_000).toISOString();
+      const firstBranch = org.branches[0]?.name || "Merkez Şube";
+      return {
+        id: org.id,
+        organizationId: org.id,
+        name: org.name,
+        ownerName: "Yetkili Kayıt",
+        phone: "—",
+        email: "",
+        address: "",
+        city: firstBranch,
+        district: `${org.branches.length} Şube`,
+        packageId: "pkg-trial",
+        packageName: "14 Günlük Deneme / Standart",
+        startDate: startIso.slice(0, 10),
+        endDate: endIso.slice(0, 10),
+        isSuspended: !org.active,
+        loginEmail: "",
+        createdAt: startIso.slice(0, 10),
+        paymentPending: false,
+      };
+    });
+  });
+}
 export async function tenantChoicesForVerifiedIdentity(userId: string) {
   return withVerifiedIdentity(userId, async (tx) => {
     const candidates = await tx.branch.findMany({

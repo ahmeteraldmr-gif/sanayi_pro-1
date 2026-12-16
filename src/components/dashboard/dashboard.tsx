@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
-  branchName,
   demoAlerts,
   isActive,
   money,
@@ -58,6 +57,7 @@ export function Dashboard() {
   const {
     orders,
     branchId,
+    branchLabel,
     vehicleFor,
     customerFor,
     demoAppointments,
@@ -242,11 +242,10 @@ export function Dashboard() {
             })}{" "}
             ·{" "}
             {isDemo
-              ? activeBranchProfile?.businessName || branchName(branchId)
+              ? activeBranchProfile?.businessName || branchLabel(branchId)
               : activeTenantInfo?.organizationName ||
                 operations.settings.business ||
-                activeTenantInfo?.branchName ||
-                branchName(branchId)}{" "}
+                branchLabel(branchId)}{" "}
             {!isDemo && activeTenantInfo?.branchName
               ? `(${activeTenantInfo.branchName}) `
               : ""}

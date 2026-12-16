@@ -67,36 +67,46 @@ interface SuperAdminContextType {
     notes?: string;
   }) => void;
   getBusinessById: (id: string) => PlatformBusiness | undefined;
+  serverBackendReady: boolean;
 }
 
 const SuperAdminContext = createContext<SuperAdminContextType | null>(null);
 
 export function SuperAdminProvider({
   children,
+  initialBusinesses,
+  serverBackendReady = false,
   localPersistenceEnabled = false,
 }: {
   children: ReactNode;
+  initialBusinesses?: PlatformBusiness[];
+  serverBackendReady?: boolean;
   localPersistenceEnabled?: boolean;
 }) {
-  const [businesses, setBusinesses] = useLocalRepository<PlatformBusiness[]>(
+  const allowLocal = localPersistenceEnabled && !serverBackendReady;
+  const [localBusinesses, setLocalBusinesses] = useLocalRepository<PlatformBusiness[]>(
     "super-admin:businesses",
     INITIAL_BUSINESSES,
-    localPersistenceEnabled,
+    allowLocal,
   );
+  const businesses = serverBackendReady
+    ? (initialBusinesses ?? INITIAL_BUSINESSES)
+    : localBusinesses;
+  const setBusinesses = setLocalBusinesses;
   const [packages] = useLocalRepository<PlatformPackage[]>(
     "super-admin:packages",
     PLATFORM_PACKAGES,
-    localPersistenceEnabled,
+    allowLocal,
   );
   const [extensionLogs, setExtensionLogs] = useLocalRepository<SubscriptionHistoryRecord[]>(
     "super-admin:extension-logs",
     INITIAL_EXTENSION_LOGS,
-    localPersistenceEnabled,
+    allowLocal,
   );
   const [payments, setPayments] = useLocalRepository<PlatformPaymentRecord[]>(
     "super-admin:payments",
     INITIAL_PLATFORM_PAYMENTS,
-    localPersistenceEnabled,
+    allowLocal,
   );
 
   // Stats calculation
@@ -200,6 +210,7 @@ export function SuperAdminProvider({
   // Extend Subscription
   const extendSubscription = useCallback(
     (businessId: string, days: number, note = "Süper Admin paket uzatma işlemi"): boolean => {
+      if (serverBackendReady) return false;
       const biz = businesses.find((b) => b.id === businessId);
       if (!biz) return false;
 
@@ -237,12 +248,13 @@ export function SuperAdminProvider({
       setExtensionLogs((prev) => [newLog, ...prev]);
       return true;
     },
-    [businesses, setBusinesses, setExtensionLogs],
+    [serverBackendReady, businesses, setBusinesses, setExtensionLogs],
   );
 
   // Change Package
   const changePackage = useCallback(
     (businessId: string, packageId: string): boolean => {
+      if (serverBackendReady) return false;
       const pkg = packages.find((p) => p.id === packageId);
       if (!pkg) return false;
 
@@ -255,12 +267,13 @@ export function SuperAdminProvider({
       );
       return true;
     },
-    [packages, setBusinesses],
+    [serverBackendReady, packages, setBusinesses],
   );
 
   // Toggle Suspension
   const toggleSuspension = useCallback(
     (businessId: string): boolean => {
+      if (serverBackendReady) return false;
       setBusinesses((prev) =>
         prev.map((item) =>
           item.id === businessId
@@ -270,7 +283,7 @@ export function SuperAdminProvider({
       );
       return true;
     },
-    [setBusinesses],
+    [serverBackendReady, setBusinesses],
   );
 
   // Create Business (server-verified account creation + local platform catalog update)
@@ -358,6 +371,7 @@ export function SuperAdminProvider({
       status: "COMPLETED" | "PENDING";
       notes?: string;
     }) => {
+      if (serverBackendReady) return;
       const biz = businesses.find((b) => b.id === input.businessId);
       const pkg = packages.find((p) => p.id === biz?.packageId) || packages[0];
 
@@ -388,7 +402,7 @@ export function SuperAdminProvider({
         );
       }
     },
-    [businesses, packages, setPayments, setBusinesses],
+    [serverBackendReady, businesses, packages, setPayments, setBusinesses],
   );
 
   const getBusinessById = useCallback(
@@ -410,6 +424,7 @@ export function SuperAdminProvider({
       createBusiness,
       recordPayment,
       getBusinessById,
+      serverBackendReady,
     }),
     [
       businesses,
@@ -424,6 +439,7 @@ export function SuperAdminProvider({
       createBusiness,
       recordPayment,
       getBusinessById,
+      serverBackendReady,
     ],
   );
 

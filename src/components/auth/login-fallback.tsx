@@ -12,52 +12,65 @@ import {
 
 interface LoginStaticFallbackProps {
   redirectTo?: string;
+  demoEnabled?: boolean;
   isFallback?: boolean;
 }
 
-export function LoginStaticFallback({ redirectTo, isFallback }: LoginStaticFallbackProps) {
+export function LoginStaticFallback({
+  redirectTo,
+  demoEnabled = false,
+  isFallback,
+}: LoginStaticFallbackProps) {
   return (
     <form action={signInFormAction} className="login-form" noValidate={false}>
       <input type="hidden" name="redirectTo" value={redirectTo || ""} />
 
       {isFallback && (
         <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 8, padding: "8px 12px", fontSize: "12px", color: "#475569", marginBottom: "8px" }}>
-          <span>ℹ️ Güvenli giriş modu devrede. Panel seçerek veya şifrenizle hemen giriş yapabilirsiniz.</span>
+          <span>
+            {demoEnabled
+              ? "ℹ️ Güvenli giriş modu devrede. Panel seçerek veya şifrenizle hemen giriş yapabilirsiniz."
+              : "ℹ️ Güvenli giriş modu devrede. Kayıtlı e-posta ve şifrenizle giriş yapabilirsiniz."}
+          </span>
         </div>
       )}
 
       {/* ==================================================================
-          1-TIKLA DOĞRUDAN PANEL GİRİŞLERİ (SSR & HYDRATION PROOF)
+          1-TIKLA DOĞRUDAN PANEL GİRİŞLERİ (YALNIZCA YEREL / DEMO MODUNDA)
           ================================================================== */}
-      <div className="login-direct-group">
-        <button
-          type="submit"
-          formAction={startSuperAdminAction}
-          formNoValidate
-          className="login-direct-btn login-direct-btn-superadmin"
-          title="SaaS Platform Yöneticisi: Abonelikler, İşletmeler, Paketler, Ödemeler"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-purple">
-              <Sparkles size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>👑 Süper Admin Paneline Gir</span>
-                <span className="login-direct-badge login-direct-badge-purple">ASIL ADMİN</span>
+      {demoEnabled && (
+        <>
+          <div className="login-direct-group">
+            <button
+              type="submit"
+              formAction={startSuperAdminAction}
+              formNoValidate
+              className="login-direct-btn login-direct-btn-superadmin"
+              title="SaaS Platform Yöneticisi: Abonelikler, İşletmeler, Paketler, Ödemeler"
+            >
+              <div className="login-direct-content">
+                <div className="login-direct-icon-box login-direct-icon-purple">
+                  <Sparkles size={17} />
+                </div>
+                <div className="login-direct-text-col">
+                  <div className="login-direct-title-row">
+                    <span>👑 Süper Admin Paneline Gir</span>
+                    <span className="login-direct-badge login-direct-badge-purple">ASIL ADMİN</span>
+                  </div>
+                  <div className="login-direct-subtitle">
+                    Abonelikler, Kayıtlı İşletmeler, Paketler ve Ödeme Yönetimi
+                  </div>
+                </div>
               </div>
-              <div className="login-direct-subtitle">
-                Abonelikler, Kayıtlı İşletmeler, Paketler ve Ödeme Yönetimi
-              </div>
-            </div>
+              <ArrowRight size={16} className="text-purple-700" />
+            </button>
           </div>
-          <ArrowRight size={16} className="text-purple-700" />
-        </button>
-      </div>
 
-      <div className="login-divider" aria-hidden="true">
-        <span>kayıtlı işletmenizle giriş yapın</span>
-      </div>
+          <div className="login-divider" aria-hidden="true">
+            <span>kayıtlı işletmenizle giriş yapın</span>
+          </div>
+        </>
+      )}
 
       {/* E-posta Alanı */}
       <div className="login-field">

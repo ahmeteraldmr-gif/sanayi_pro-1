@@ -21,7 +21,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import {
   boardStatuses,
   branches,
-  branchName,
   CURRENT_USER,
   deliveryLabel,
   isActive,
@@ -61,7 +60,7 @@ export function WorkOrdersList({
 }: {
   initialQuick?: QuickFilter;
 }) {
-  const { orders, branchId, setBranchId, vehicleFor, customerFor, technicianFor } = useDemo();
+  const { orders, branchId, branchLabel, setBranchId, vehicleFor, customerFor, technicianFor, isDemo } = useDemo();
   const {data:operations}=useOperations();
   const technicians=operations.employees;
   const [view, setView] = useState<"list" | "kanban">("list");
@@ -130,7 +129,7 @@ export function WorkOrdersList({
           <p className="app-overline">GÜNLÜK OPERASYON</p>
           <h1>İş Emirleri</h1>
           <p>
-            {branchName(branchId)} · {base.length} aktif iş emri
+            {branchLabel(branchId)} · {base.length} aktif iş emri
           </p>
         </div>
         <Button asChild>
@@ -232,9 +231,12 @@ export function WorkOrdersList({
                 )
               }
             >
-              {branches.map((branch) => (
+              {(isDemo
+                ? branches
+                : [{ id: branchId, name: branchLabel(branchId) }]
+              ).map((branch) => (
                 <option key={branch.id} value={branch.id}>
-                  {branch.name}
+                  {isDemo ? operations.settings[branch.id] || branch.name : branch.name}
                 </option>
               ))}
             </select>

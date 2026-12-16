@@ -43,7 +43,7 @@ const NAV_ITEMS = [
 export function SuperAdminShell({ children }: SuperAdminShellProps) {
   const pathname = usePathname();
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
-  const { alerts } = useSuperAdmin();
+  const { alerts, serverBackendReady } = useSuperAdmin();
 
   // Quick Action Modals
   const [newBizOpen, setNewBizOpen] = useState(false);
@@ -208,7 +208,19 @@ export function SuperAdminShell({ children }: SuperAdminShellProps) {
           </div>
         </header>
 
-        <main className="sa-content">{children}</main>
+        <main className="sa-content">
+          {!serverBackendReady && (
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 font-medium"
+            >
+              <strong>Geçici Yerel Tarayıcı Modu (Veritabanı Yapılandırılmadı):</strong>{" "}
+              Bu ortamda eklenen işletme ve giriş hesapları yalnızca <strong>bu tarayıcıda</strong> tutulur;
+              farklı tarayıcı veya cihazlarda görünmez. Kalıcı çoklu-tarayıcı paylaşımı için PostgreSQL + Supabase Auth yapılandırılmalıdır.
+            </div>
+          )}
+          {children}
+        </main>
       </div>
 
       {/* GLOBAL MODALS */}

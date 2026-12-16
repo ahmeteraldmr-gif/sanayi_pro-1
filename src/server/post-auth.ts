@@ -1,7 +1,10 @@
 import "server-only";
 import { cookies } from "next/headers";
 import type { User } from "@supabase/supabase-js";
-import { tenantChoicesForVerifiedIdentity } from "./authorization";
+import {
+  tenantChoicesForVerifiedIdentity,
+  verifyPlatformAdmin,
+} from "./authorization";
 import { ensureOwnerProvisioned } from "./onboarding";
 import { TENANT_COOKIE, onboardingConfigured } from "./security";
 
@@ -9,7 +12,17 @@ import { TENANT_COOKIE, onboardingConfigured } from "./security";
 // e-mail confirmation callback). Completes any interrupted onboarding, then selects the
 // tenant on the server from real memberships; the cookie only carries IDs.
 export async function completeSignIn(user: User): Promise<string> {
+  const store = await cookies();
   let choices = await tenantChoicesForVerifiedIdentity(user.id);
+  if (!choices.length) {
+    try {
+      await verifyPlatformAdmin(user.id);
+      store.delete(TENANT_COOKIE);
+      return "/super-admin";
+    } catch {
+      // Not a platform admin; continue with normal tenant onboarding/selection.
+    }
+  }
   if (!choices.length && onboardingConfigured()) {
     try {
       await ensureOwnerProvisioned(user);
@@ -18,7 +31,6 @@ export async function completeSignIn(user: User): Promise<string> {
     }
     choices = await tenantChoicesForVerifiedIdentity(user.id);
   }
-  const store = await cookies();
   if (choices.length === 1) {
     store.set(
       TENANT_COOKIE,

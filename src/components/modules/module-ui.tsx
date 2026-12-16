@@ -35,18 +35,21 @@ export function EntryForm({
 }: {
   title: string;
   fields: Field[];
-  onSave: (data: Record<string, string>) => string | void;
+  onSave: (data: Record<string, string>) => Promise<string | void> | string | void;
   trigger?: ReactNode;
   description?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const saving = useRef(false);
   return (
     <Dialog
       open={open}
       onOpenChange={(value) => {
+        if (saving.current && !value) return;
         saving.current = false;
+        setSubmitting(false);
         setOpen(value);
         setError("");
       }}
@@ -69,19 +72,28 @@ export function EntryForm({
           </div>
           <form
             className="records-form"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
               if (saving.current) return;
               const data = Object.fromEntries(
                 new FormData(event.currentTarget).entries(),
               ) as Record<string, string>;
-              const message = onSave(data);
-              if (message) {
-                setError(message);
-                return;
-              }
               saving.current = true;
-              setOpen(false);
+              setSubmitting(true);
+              setError("");
+              try {
+                const message = await onSave(data);
+                if (message) {
+                  setError(message);
+                  return;
+                }
+                setOpen(false);
+              } catch {
+                setError("İşlem tamamlanamadı. Lütfen tekrar deneyin.");
+              } finally {
+                saving.current = false;
+                setSubmitting(false);
+              }
             }}
           >
             {fields.map((field) => (
@@ -95,6 +107,7 @@ export function EntryForm({
                     name={field.name}
                     required={field.required}
                     defaultValue={field.value ?? ""}
+                    disabled={submitting}
                   >
                     {!field.value && <option value="">Seçin</option>}
                     {field.options.map((option) => (
@@ -114,6 +127,7 @@ export function EntryForm({
                     placeholder={field.placeholder}
                     maxLength={field.type === "number" ? undefined : 250}
                     defaultValue={field.value ?? ""}
+                    disabled={submitting}
                   />
                 )}
               </label>
@@ -125,11 +139,13 @@ export function EntryForm({
             )}
             <div className="module-dialog-actions">
               <DialogClose asChild>
-                <Button type="button" variant="outline">
+                <Button type="button" variant="outline" disabled={submitting}>
                   İptal
                 </Button>
               </DialogClose>
-              <Button type="submit">Kaydet</Button>
+              <Button type="submit" disabled={submitting} aria-busy={submitting}>
+                {submitting ? "Kaydediliyor…" : "Kaydet"}
+              </Button>
             </div>
           </form>
         </DialogContent>

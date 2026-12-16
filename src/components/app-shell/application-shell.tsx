@@ -1146,6 +1146,29 @@ export function ApplicationShell({
           </div>
         </header>
 
+        {/* Geçici Yerel Mod Uyarı Şeridi (DB Bağlı Değilken) */}
+        {localWorkspaceEnabled && (
+          <div
+            style={{
+              background: "#fef3c7",
+              borderBottom: "1px solid #fcd34d",
+              padding: "8px 24px",
+              fontSize: "12.5px",
+              color: "#78350f",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+            role="status"
+          >
+            <span>
+              <strong>Yerel Tarayıcı Modu (Sunucu Veritabanı Bağlı Değil):</strong> Kayıtlar yalnızca
+              bu tarayıcıda saklanır; farklı tarayıcılar veya cihazlar arasında paylaşılmaz.
+            </span>
+          </div>
+        )}
+
         {/* Paket Bitiş Uyarı Şeridi (<= 7 Gün - Yalnızca Yönetici & Gerçek İşletme) */}
         {!isDemo && !currentUser.isTechnician && remainingDays !== null && remainingDays <= 7 && !isExpired && (
           <div

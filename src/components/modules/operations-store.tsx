@@ -254,7 +254,7 @@ export function OperationsProvider({
           fuel: "25",
           notifications: "Açık",
           workflow: "Onay gerekli",
-          userRole: "İşletme Sahibi",
+          userRole: "Usta",
           checklist: "Zorunlu",
           vat: "20",
         },

@@ -933,6 +933,23 @@ export async function addWorkOrderLabor(
      RETURNING grand_total::text`,
     [totalPrice, input.workOrderId, actor.organizationId, actor.branchId],
   );
+  if (!updated.rows[0]) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  await client.query(
+    `INSERT INTO sanayipro.work_order_timelines
+       (id, organization_id, branch_id, work_order_id, actor_user_id, actor_name, event_type, description)
+     VALUES ($1, $2, $3, $4, $5, $6, 'LABOR_ADDED', $7)`,
+    [
+      randomUUID(),
+      actor.organizationId,
+      actor.branchId,
+      input.workOrderId,
+      actor.userId,
+      actor.actorName || "Servis Personeli",
+      `İşçilik eklendi: ${name}`,
+    ],
+  );
   return { laborId, totalPrice, grandTotal: Number(updated.rows[0]?.grand_total ?? 0) };
 }
 
@@ -1946,7 +1963,7 @@ export async function adjustInventoryStock(
   actor: OperationalActor,
   input: {
     inventoryItemId: string;
-    mode: "entry" | "count";
+    mode: "entry" | "out" | "count";
     quantity: number;
     unitCost?: number;
     unitPrice?: number;
@@ -1986,6 +2003,19 @@ export async function adjustInventoryStock(
     }
     delta = quantity;
     nextQty = cur.stock_qty + quantity;
+  } else if (input.mode === "out") {
+    if (quantity <= 0) {
+      throw new AccessError("VALIDATION", 400, "Stok çıkış miktarı pozitif olmalıdır.");
+    }
+    if (cur.stock_qty - cur.reserved_qty < quantity) {
+      throw new AccessError(
+        "CONFLICT",
+        409,
+        "Kullanılabilir stok miktarı çıkış için yetersiz.",
+      );
+    }
+    delta = -quantity;
+    nextQty = cur.stock_qty - quantity;
   } else {
     if (quantity < cur.reserved_qty) {
       throw new AccessError(
@@ -2041,13 +2071,21 @@ export async function adjustInventoryStock(
       actor.branchId,
       input.inventoryItemId,
       actor.userId,
-      input.mode === "entry" ? "STOCK_IN" : "COUNT_ADJUST",
+      input.mode === "entry"
+        ? "STOCK_IN"
+        : input.mode === "out"
+          ? "STOCK_OUT"
+          : "COUNT_ADJUST",
       delta,
       nextQty,
       nextCost,
       cleanText(
         input.note ||
-          (input.mode === "entry" ? "Tedarik stok girişi" : "Sayım düzeltmesi"),
+          (input.mode === "entry"
+            ? "Tedarik stok girişi"
+            : input.mode === "out"
+              ? "Stok çıkışı"
+              : "Sayım düzeltmesi"),
         250,
       ),
     ],

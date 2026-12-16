@@ -28,22 +28,50 @@ export function LaborEntry({ order }: { order: WorkOrder }) {
           required: true,
         },
       ]}
-      onSave={(v) => {
+      onSave={async (v) => {
         const amount = Number(v.amount);
         if (!Number.isFinite(amount) || amount < 0 || !v.name.trim())
           return "İşlem ve tutarı kontrol edin.";
-        const prevState = {
-          labor: order.labor,
-          total: order.total,
-          quoteRevision: order.quoteRevision,
-          quoteStatus: order.quoteStatus,
-          approval: order.approval,
-          timeline: order.timeline,
-        };
+        const cleanName = v.name.trim();
+        if (!demo.isDemo) {
+          const res = await persistWorkOrderLaborAction({
+            workOrderId: order.id,
+            name: cleanName,
+            hours: 1,
+            hourlyRate: amount,
+          });
+          if (!res.ok) {
+            demo.announce(res.error);
+            return res.error;
+          }
+          demo.updateOrder(order.id, {
+            labor: [
+              ...order.labor,
+              {
+                id: res.data.laborId,
+                name: cleanName,
+                amount: res.data.totalPrice,
+              },
+            ],
+            total: res.data.grandTotal,
+            quoteRevision: order.quoteRevision + 1,
+            quoteStatus: "PENDING_APPROVAL",
+            timeline: [
+              ...order.timeline,
+              {
+                id: crypto.randomUUID(),
+                time: nowTimeLabel(),
+                text: `İşçilik eklendi: ${cleanName}`,
+              },
+            ],
+          });
+          demo.announce("İşçilik eklendi. Teklif revizyonu güncellendi.");
+          return;
+        }
         demo.updateOrder(order.id, {
           labor: [
             ...order.labor,
-            { id: crypto.randomUUID(), name: v.name.trim(), amount },
+            { id: crypto.randomUUID(), name: cleanName, amount },
           ],
           total: Math.round((order.total + amount) * 100) / 100,
           quoteRevision: order.quoteRevision + 1,
@@ -54,31 +82,10 @@ export function LaborEntry({ order }: { order: WorkOrder }) {
             {
               id: crypto.randomUUID(),
               time: nowTimeLabel(),
-              text: `İşçilik eklendi: ${v.name.trim()}`,
+              text: `İşçilik eklendi: ${cleanName}`,
             },
           ],
         });
-        if (!demo.isDemo) {
-          void persistWorkOrderLaborAction({
-            workOrderId: order.id,
-            name: v.name.trim(),
-            hours: 1,
-            hourlyRate: amount,
-          })
-            .then((res) => {
-              if (!res.ok) {
-                demo.updateOrder(order.id, prevState);
-                demo.announce(res.error);
-              } else {
-                demo.announce("İşçilik eklendi. Teklif revizyonu güncellendi.");
-              }
-            })
-            .catch(() => {
-              demo.updateOrder(order.id, prevState);
-              demo.announce("Sunucu bağlantısı kesildi. İşçilik kaydedilemedi.");
-            });
-          return;
-        }
         demo.announce("İşçilik eklendi. Teklif revizyonu güncellendi.");
       }}
     />
@@ -125,17 +132,19 @@ export function PartEntry({
           name: "state",
           label: "İşlem",
           required: true,
-          value: "RESERVED",
-          options: [
-            { value: "RESERVED", label: "İş için ayır" },
-            { value: "CONSUMED", label: "Kullan" },
-          ],
+          value: demo.isDemo ? "RESERVED" : "CONSUMED",
+          options: demo.isDemo
+            ? [
+                { value: "RESERVED", label: "İş için ayır" },
+                { value: "CONSUMED", label: "Kullan" },
+              ]
+            : [{ value: "CONSUMED", label: "Stoktan kullan" }],
         },
       ]}
-      onSave={(v) => {
+      onSave={async (v) => {
         const part = parts.find((p) => p.id === v.part);
         const quantity = Number(v.quantity);
-        const consumed = v.state === "CONSUMED";
+        const consumed = v.state === "CONSUMED" || !demo.isDemo;
         if (
           !part ||
           !Number.isInteger(quantity) ||
@@ -143,16 +152,65 @@ export function PartEntry({
           quantity > part.physical - part.reserved
         )
           return "Kullanılabilir stok miktarını kontrol edin.";
-        const prevParts = data.parts;
-        const prevMovements = data.movements;
-        const prevOrderState = {
-          parts: order.parts,
-          total: order.total,
-          quoteRevision: order.quoteRevision,
-          quoteStatus: order.quoteStatus,
-          approval: order.approval,
-          timeline: order.timeline,
-        };
+
+        if (!demo.isDemo) {
+          const res = await persistUseInventoryPartAction({
+            workOrderId: order.id,
+            inventoryItemId: part.id,
+            quantity,
+            note: `${quantity} adet kullanıldı`,
+          });
+          if (!res.ok) {
+            demo.announce(res.error);
+            return res.error;
+          }
+          update((s) => ({
+            ...s,
+            parts: s.parts.map((p) =>
+              p.id === part.id
+                ? { ...p, physical: res.data.remainingStock }
+                : p,
+            ),
+            movements: [
+              {
+                id: crypto.randomUUID(),
+                partId: part.id,
+                amount: -quantity,
+                at: new Date().toISOString(),
+                note: `${quantity} adet kullanıldı`,
+                orderId: order.id,
+              },
+              ...s.movements,
+            ],
+          }));
+          demo.updateOrder(order.id, {
+            parts: [
+              ...order.parts,
+              {
+                id: part.id,
+                name: part.name,
+                quantity,
+                price: part.price,
+                historicCost: part.cost,
+                state: "CONSUMED",
+              },
+            ],
+            total: res.data.grandTotal,
+            quoteRevision: order.quoteRevision + 1,
+            quoteStatus: "PENDING_APPROVAL",
+            timeline: [
+              ...order.timeline,
+              {
+                id: crypto.randomUUID(),
+                time: nowTimeLabel(),
+                text: `Stoktan ${part.name} (${quantity} adet) kullanıldı`,
+              },
+            ],
+          });
+          demo.announce("Parça kullanıldı.");
+          return;
+        }
+
         update((s) => ({
           ...s,
           parts: s.parts.map((p) =>
@@ -205,29 +263,6 @@ export function PartEntry({
             },
           ],
         });
-        if (!demo.isDemo && consumed) {
-          void persistUseInventoryPartAction({
-            workOrderId: order.id,
-            inventoryItemId: part.id,
-            quantity,
-            note: `${quantity} adet kullanıldı`,
-          })
-            .then((res) => {
-              if (!res.ok) {
-                update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-                demo.updateOrder(order.id, prevOrderState);
-                demo.announce(res.error);
-              } else {
-                demo.announce("Parça kullanıldı.");
-              }
-            })
-            .catch(() => {
-              update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-              demo.updateOrder(order.id, prevOrderState);
-              demo.announce("Sunucu bağlantısı kesildi. Parça kullanımı kaydedilemedi.");
-            });
-          return;
-        }
         demo.announce(consumed ? "Parça kullanıldı." : "Parça ayrıldı.");
       }}
     />
@@ -243,6 +278,7 @@ export function ConsumePart({
 }) {
   const demo = useDemo();
   const { data, update } = useOperations();
+  const [busy, setBusy] = useState(false);
   const line = order.parts.find((p) => p.id === partId)!;
   const part = data.parts.find((p) => p.id === partId);
   if (!part || line.state !== "RESERVED") return null;
@@ -250,17 +286,72 @@ export function ConsumePart({
     <Button
       variant="outline"
       size="sm"
-      onClick={() => {
+      disabled={busy}
+      onClick={async () => {
         if (part.physical < line.quantity || part.reserved < line.quantity) {
           demo.announce("Stok miktarını kontrol edin.");
           return;
         }
-        const prevParts = data.parts;
-        const prevMovements = data.movements;
-        const prevOrderState = {
-          parts: order.parts,
-          timeline: order.timeline,
-        };
+        if (!demo.isDemo) {
+          setBusy(true);
+          try {
+            const res = await persistUseInventoryPartAction({
+              workOrderId: order.id,
+              inventoryItemId: partId,
+              quantity: line.quantity,
+              note: "Ayrılan parça kullanıldı",
+            });
+            if (!res.ok) {
+              demo.announce(res.error);
+              return;
+            }
+            update((s) => ({
+              ...s,
+              parts: s.parts.map((p) =>
+                p.id === partId
+                  ? {
+                      ...p,
+                      physical: res.data.remainingStock,
+                      reserved: Math.max(0, p.reserved - line.quantity),
+                    }
+                  : p,
+              ),
+              movements: [
+                {
+                  id: crypto.randomUUID(),
+                  partId,
+                  amount: -line.quantity,
+                  at: new Date().toISOString(),
+                  note: "Ayrılan parça kullanıldı",
+                  orderId: order.id,
+                },
+                ...s.movements,
+              ],
+            }));
+            demo.updateOrder(order.id, {
+              parts: order.parts.map((p) =>
+                p.id === partId
+                  ? { ...p, state: "CONSUMED", historicCost: part.cost }
+                  : p,
+              ),
+              total: res.data.grandTotal,
+              timeline: [
+                ...order.timeline,
+                {
+                  id: crypto.randomUUID(),
+                  time: nowTimeLabel(),
+                  text: `Stoktan ${line.name} kullanıldı`,
+                },
+              ],
+            });
+            demo.announce("Parça kullanıldı.");
+          } catch {
+            demo.announce("Sunucu bağlantısı kesildi. Parça kullanımı kaydedilemedi.");
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
         update((s) => ({
           ...s,
           parts: s.parts.map((p) =>
@@ -299,33 +390,10 @@ export function ConsumePart({
             },
           ],
         });
-        if (!demo.isDemo) {
-          void persistUseInventoryPartAction({
-            workOrderId: order.id,
-            inventoryItemId: partId,
-            quantity: line.quantity,
-            note: "Ayrılan parça kullanıldı",
-          })
-            .then((res) => {
-              if (!res.ok) {
-                update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-                demo.updateOrder(order.id, prevOrderState);
-                demo.announce(res.error);
-              } else {
-                demo.announce("Parça kullanıldı.");
-              }
-            })
-            .catch(() => {
-              update((s) => ({ ...s, parts: prevParts, movements: prevMovements }));
-              demo.updateOrder(order.id, prevOrderState);
-              demo.announce("Sunucu bağlantısı kesildi. Parça kullanımı kaydedilemedi.");
-            });
-          return;
-        }
         demo.announce("Parça kullanıldı.");
       }}
     >
-      Kullan
+      {busy ? "Kaydediliyor…" : "Kullan"}
     </Button>
   );
 }
