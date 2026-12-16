@@ -37,7 +37,7 @@ import {
   type OperationalActor,
   type OperationalSqlClient,
 } from "./operations-core";
-import { type TenantContext } from "./security";
+import { AccessError, isUuid, type TenantContext } from "./security";
 import { withTenantAuthorization } from "./tenant";
 import type {
   Customer,
@@ -252,8 +252,8 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
       stageDuration: "Aktif",
       complaint: o.complaint,
       diagnosis: o.diagnosis,
-      intakeMileage: o.intakeKilometer ?? 0,
-      fuel: o.fuelLevel ?? 50,
+      intakeMileage: o.intakeKilometer ?? null,
+      fuel: o.fuelLevel ?? null,
       labor: o.laborItems.map((l) => ({
         id: l.id,
         name: l.name,
@@ -324,13 +324,42 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
         internal: true,
       })),
       additionalCosts: 0,
-      intake: {
-        damage: "Kayıtlı",
-        keyCount: 1,
-        leftItems: "",
-        checklist: (o.intakeChecklistJson as Record<string, "yes" | "no" | "na">) ?? {},
-        photos: [],
-      },
+      intake: (() => {
+        const rawJson = o.intakeChecklistJson as Record<string, unknown> | null;
+        if (rawJson && typeof rawJson === "object" && "checklist" in rawJson) {
+          const parsedPhotos = Array.isArray(rawJson.photos)
+            ? rawJson.photos.filter(
+                (p): p is { area: string; name: string; dataUrl: string } =>
+                  !!p &&
+                  typeof p === "object" &&
+                  typeof (p as { area?: unknown }).area === "string" &&
+                  typeof (p as { name?: unknown }).name === "string" &&
+                  typeof (p as { dataUrl?: unknown }).dataUrl === "string",
+              )
+            : [];
+          return {
+            damage: typeof rawJson.damage === "string" ? rawJson.damage : "",
+            keyCount: typeof rawJson.keyCount === "number" ? rawJson.keyCount : 1,
+            leftItems: typeof rawJson.leftItems === "string" ? rawJson.leftItems : "",
+            inspection:
+              rawJson.inspection && typeof rawJson.inspection === "object"
+                ? (rawJson.inspection as Record<string, "normal" | "damaged" | "check">)
+                : undefined,
+            checklist:
+              rawJson.checklist && typeof rawJson.checklist === "object"
+                ? (rawJson.checklist as Record<string, "yes" | "no" | "na">)
+                : {},
+            photos: parsedPhotos,
+          };
+        }
+        return {
+          damage: "",
+          keyCount: 1,
+          leftItems: "",
+          checklist: (rawJson as Record<string, "yes" | "no" | "na">) ?? {},
+          photos: [],
+        };
+      })(),
       timeline: o.timelines.map((t) => ({
         id: t.id,
         time: t.createdAt.toLocaleTimeString("tr-TR", {
@@ -499,6 +528,122 @@ export async function serverCreateWorkOrder(input: {
   return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     createWorkOrder(prismaTxToSqlClient(tx), toActor(tenant), input),
   );
+}
+
+export async function serverCreateWorkOrderBundle(input: {
+  id?: string;
+  customerId: string;
+  vehicleId: string;
+  primaryTechnicianId?: string | null;
+  complaint: string;
+  diagnosis?: string;
+  intakeKilometer?: number | null;
+  fuelLevel?: number | null;
+  damage?: string;
+  keyCount?: number;
+  leftItems?: string;
+  inspection?: Record<string, string>;
+  checklist?: Record<string, "yes" | "no" | "na">;
+  photos?: readonly { area: string; name: string; dataUrl: string }[];
+  dueAt?: string | null;
+  plannedOperations?: readonly string[];
+  initialNote?: string;
+  authorName?: string;
+}) {
+  return withTenantAuthorization("work_orders.write", async (tx, tenant) => {
+    const sql = prismaTxToSqlClient(tx);
+    const actor = toActor(tenant, input.authorName);
+
+    if (input.id && isUuid(input.id)) {
+      const existing = await sql.query<{
+        id: string;
+        order_number: string;
+        status: string;
+        grand_total: string;
+        paid_amount: string;
+      }>(
+        `SELECT id, order_number, status, grand_total::text, paid_amount::text
+         FROM sanayipro.work_orders
+         WHERE id = $1 AND organization_id = $2
+         LIMIT 1`,
+        [input.id, tenant.organizationId],
+      );
+      if (existing.rows[0]) {
+        return {
+          workOrder: existing.rows[0],
+          deduplicated: true,
+        };
+      }
+    }
+
+    const photos = input.photos ?? [];
+    if (photos.length > 6) {
+      throw new AccessError("VALIDATION", 400, "En fazla 6 kabul fotoğrafı eklenebilir.");
+    }
+    for (const photo of photos) {
+      if (
+        !photo ||
+        typeof photo.dataUrl !== "string" ||
+        !/^data:image\/(jpeg|png|webp);base64,/i.test(photo.dataUrl) ||
+        photo.dataUrl.length > 480_000
+      ) {
+        throw new AccessError(
+          "VALIDATION",
+          400,
+          "Fotoğraf formatı geçersiz veya boyut sınırı aşıldı.",
+        );
+      }
+    }
+
+    const intakeJson: Record<string, unknown> = {
+      checklist: input.checklist ?? {},
+      damage: input.damage ?? "",
+      keyCount: input.keyCount ?? 1,
+      leftItems: input.leftItems ?? "",
+      ...(input.inspection ? { inspection: input.inspection } : {}),
+      photos: photos.map((p) => ({
+        area: String(p.area || "Kabul").slice(0, 60),
+        name: String(p.name || "foto.jpg").slice(0, 120),
+        dataUrl: p.dataUrl,
+      })),
+    };
+
+    const workOrder = await createWorkOrder(sql, actor, {
+      id: input.id,
+      customerId: input.customerId,
+      vehicleId: input.vehicleId,
+      primaryTechnicianId: input.primaryTechnicianId,
+      complaint: input.complaint,
+      diagnosis: input.diagnosis,
+      intakeKilometer: input.intakeKilometer ?? null,
+      fuelLevel: input.fuelLevel ?? null,
+      intakeChecklistJson: intakeJson,
+      dueAt: input.dueAt,
+    });
+
+    for (const opName of input.plannedOperations ?? []) {
+      const cleanOp = opName.trim();
+      if (!cleanOp) continue;
+      await addWorkOrderLabor(sql, actor, {
+        workOrderId: workOrder.id,
+        name: cleanOp,
+        hourlyRate: 0,
+      });
+    }
+
+    const cleanNote = input.initialNote?.trim();
+    if (cleanNote) {
+      await addWorkOrderNote(sql, actor, {
+        workOrderId: workOrder.id,
+        content: cleanNote,
+      });
+    }
+
+    return {
+      workOrder,
+      deduplicated: false,
+    };
+  });
 }
 
 export async function serverAssignTechnician(input: {

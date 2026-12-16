@@ -30,8 +30,13 @@ function getDatabase() {
       errorFormat: "minimal",
     });
   }
-  return databaseGlobal.sanayiproDatabase;
+    return databaseGlobal.sanayiproDatabase;
 }
+
+export async function probeDatabaseReadiness(): Promise<void> {
+  await getDatabase().$queryRaw`SELECT 1`;
+}
+
 export type TenantTransaction = Prisma.TransactionClient;
 export async function setTransactionTenant(
   tx: TenantTransaction,

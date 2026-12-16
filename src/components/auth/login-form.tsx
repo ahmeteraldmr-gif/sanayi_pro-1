@@ -48,6 +48,7 @@ import {
   Volume2,
 } from "lucide-react";
 import {
+  requestPasswordResetAction,
   signInAction,
   startDemoTrialAction,
   startSuperAdminAction,
@@ -62,65 +63,99 @@ import {
 
 interface LoginFormProps {
   configured?: boolean;
+  demoEnabled?: boolean;
   redirectTo?: string;
 }
 
-const ICON_MAP: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
-  Wrench,
-  Cog,
-  Gauge,
-  Disc,
-  Flame,
-  Zap,
-  Cpu,
-  Snowflake,
-  BatteryCharging,
-  Hammer,
-  Paintbrush,
-  Sparkles,
-  Layers,
-  Shield,
-  Scissors,
-  KeyRound,
-  Radio,
-  Wind,
-  Thermometer,
-  CircleDot,
-  Timer,
-  Fuel,
-  Activity,
-  Armchair,
-  Battery,
-  Clock,
-  Key,
-  Navigation,
-  Palette,
-  Repeat,
-  ShieldAlert,
-  Square,
-  Target,
-  Volume2,
-};
-
-function getBranchIcon(name?: string): React.ComponentType<{ size?: number; className?: string }> {
-  if (!name) return Wrench;
-  const found = ICON_MAP[name];
-  return (typeof found === "function" || typeof found === "object") ? found : Wrench;
+function renderBranchIcon(name: string | undefined, size: number) {
+  switch (name) {
+    case "Cog":
+      return <Cog size={size} />;
+    case "Gauge":
+      return <Gauge size={size} />;
+    case "Disc":
+      return <Disc size={size} />;
+    case "Flame":
+      return <Flame size={size} />;
+    case "Zap":
+      return <Zap size={size} />;
+    case "Cpu":
+      return <Cpu size={size} />;
+    case "Snowflake":
+      return <Snowflake size={size} />;
+    case "BatteryCharging":
+      return <BatteryCharging size={size} />;
+    case "Hammer":
+      return <Hammer size={size} />;
+    case "Paintbrush":
+      return <Paintbrush size={size} />;
+    case "Sparkles":
+      return <Sparkles size={size} />;
+    case "Layers":
+      return <Layers size={size} />;
+    case "Shield":
+      return <Shield size={size} />;
+    case "Scissors":
+      return <Scissors size={size} />;
+    case "KeyRound":
+      return <KeyRound size={size} />;
+    case "Radio":
+      return <Radio size={size} />;
+    case "Wind":
+      return <Wind size={size} />;
+    case "Thermometer":
+      return <Thermometer size={size} />;
+    case "CircleDot":
+      return <CircleDot size={size} />;
+    case "Timer":
+      return <Timer size={size} />;
+    case "Fuel":
+      return <Fuel size={size} />;
+    case "Activity":
+      return <Activity size={size} />;
+    case "Armchair":
+      return <Armchair size={size} />;
+    case "Battery":
+      return <Battery size={size} />;
+    case "Clock":
+      return <Clock size={size} />;
+    case "Key":
+      return <Key size={size} />;
+    case "Navigation":
+      return <Navigation size={size} />;
+    case "Palette":
+      return <Palette size={size} />;
+    case "Repeat":
+      return <Repeat size={size} />;
+    case "ShieldAlert":
+      return <ShieldAlert size={size} />;
+    case "Square":
+      return <Square size={size} />;
+    case "Target":
+      return <Target size={size} />;
+    case "Volume2":
+      return <Volume2 size={size} />;
+    default:
+      return <Wrench size={size} />;
+  }
 }
 
-const CATEGORIES: Array<{ id: "ALL" | BranchCategory; label: string }> = [
-  { id: "ALL", label: "Tümü (23)" },
-  { id: "Mekanik & Güç Aktarma", label: "Mekanik (9)" },
-  { id: "Elektrik & Elektronik", label: "Elektrik (6)" },
-  { id: "Gövde, Boya & Cam", label: "Gövde & Boya (6)" },
-  { id: "Donanım, Lastik & Bakım", label: "Donanım & Bakım (2)" },
+const CATEGORY_DEFS: Array<{
+  id: "ALL" | BranchCategory;
+  shortName: string;
+}> = [
+  { id: "ALL", shortName: "Tümü" },
+  { id: "Mekanik & Güç Aktarma", shortName: "Mekanik" },
+  { id: "Elektrik & Elektronik", shortName: "Elektrik" },
+  { id: "Gövde, Boya & Cam", shortName: "Gövde & Boya" },
+  { id: "Donanım, Lastik & Bakım", shortName: "Donanım & Bakım" },
 ];
 
 export function LoginForm({
-  configured: _configured = true,
+  configured = false,
+  demoEnabled = !configured,
   redirectTo,
 }: LoginFormProps) {
-  void _configured;
   const [state, action, pending] = useActionState(signInAction, null);
   const [showPassword, setShowPassword] = useState(false);
   const [demoPending, setDemoPending] = useState(false);
@@ -135,20 +170,51 @@ export function LoginForm({
   const [password, setPassword] = useState<string>("");
   const [resetOpen, setResetOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
+  const [resetPending, setResetPending] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
   const [resetError, setResetError] = useState("");
 
-  const handlePasswordReset = () => {
+  const categories = useMemo(
+    () =>
+      CATEGORY_DEFS.map((cat) => {
+        const count =
+          cat.id === "ALL"
+            ? CRAFTSMAN_BRANCHES.length
+            : CRAFTSMAN_BRANCHES.filter((b) => b.category === cat.id).length;
+        return {
+          ...cat,
+          count,
+          label: `${cat.shortName} (${count})`,
+        };
+      }),
+    [],
+  );
+
+  const handlePasswordReset = async () => {
     const cleaned = resetEmail.trim().toLowerCase();
     if (!cleaned || !cleaned.includes("@")) {
       setResetError("Lütfen kayıtlı e-posta adresinizi doğru biçimde girin.");
       setResetMessage("");
       return;
     }
+    setResetPending(true);
     setResetError("");
-    setResetMessage(
-      `${cleaned} adresine şifre sıfırlama bağlantısı gönderildi. E-posta kutunuzu kontrol edin.`,
-    );
+    setResetMessage("");
+    try {
+      const res = await requestPasswordResetAction(cleaned);
+      if (res.ok) {
+        setResetMessage(
+          res.message ||
+            "Eğer bu e-posta adresine kayıtlı bir hesabınız varsa, şifre sıfırlama bağlantısı gönderildi.",
+        );
+      } else {
+        setResetError(res.error || "Şifre sıfırlama isteği gönderilemedi.");
+      }
+    } catch {
+      setResetError("Şifre sıfırlama isteği şu anda tamamlanamıyor.");
+    } finally {
+      setResetPending(false);
+    }
   };
 
   const filteredBranches = useMemo(() => {
@@ -173,8 +239,6 @@ export function LoginForm({
     );
   }, [selectedBranchId]);
 
-  const SelectedIcon = getBranchIcon(selectedBranch?.icon);
-
   const handleStartBranchDemo = async (e?: MouseEvent<HTMLButtonElement>) => {
     e?.preventDefault();
     setDemoPending(true);
@@ -192,7 +256,9 @@ export function LoginForm({
     setPassword(demoPass);
   };
 
-  const [directRolePending, setDirectRolePending] = useState<"superadmin" | "manager" | "technician" | null>(null);
+  const [directRolePending, setDirectRolePending] = useState<
+    "superadmin" | "manager" | "technician" | null
+  >(null);
 
   const handleDirectSuperAdmin = async (e?: MouseEvent<HTMLButtonElement>) => {
     e?.preventDefault();
@@ -236,302 +302,8 @@ export function LoginForm({
       <input type="hidden" name="branchId" value={selectedBranch.id} />
 
       {/* ==================================================================
-          1-TIKLA DOĞRUDAN PANEL GİRİŞLERİ (SÜPER ADMİN vs SERVİS YÖNETİCİSİ)
-          SSR-READY & HYDRATION PROOF: Anında Görünür, Sıfır Layout Shift
+          1. STANDART HESAP GİRİŞİ (İLK EKRANDA ÖNCELİKLİ)
           ================================================================== */}
-      <div className="login-direct-group">
-        <button
-          type="submit"
-          formAction={startSuperAdminAction}
-          formNoValidate
-          onClick={handleDirectSuperAdmin}
-          disabled={directRolePending !== null || pending}
-          className="login-direct-btn login-direct-btn-superadmin"
-          title="SaaS Platform Yöneticisi: Abonelikler, İşletmeler, Paketler, Ödemeler"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-purple">
-              <Sparkles size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>👑 Süper Admin Paneline Gir</span>
-                <span className="login-direct-badge login-direct-badge-purple">ASIL ADMİN</span>
-              </div>
-              <div className="login-direct-subtitle">
-                Abonelikler, Kayıtlı İşletmeler, Paketler ve Ödeme Yönetimi
-              </div>
-            </div>
-          </div>
-          {directRolePending === "superadmin" ? (
-            <Loader2 className="login-spinner text-purple-700" size={16} />
-          ) : (
-            <ArrowRight size={16} className="text-purple-700" />
-          )}
-        </button>
-
-        <button
-          type="submit"
-          formAction={startServiceManagerAction}
-          formNoValidate
-          onClick={handleDirectManager}
-          disabled={directRolePending !== null || pending}
-          className="login-direct-btn login-direct-btn-manager"
-          title="Oto Servis Paneli: İş Emirleri, Araç Kabul, Yedek Parça & Kasa"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-blue">
-              <Wrench size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>🏢 Servis Yöneticisi Paneline Gir</span>
-                <span className="login-direct-badge login-direct-badge-blue">ATÖLYE</span>
-              </div>
-              <div className="login-direct-subtitle">
-                İş Emirleri, Araç Kabul, Müşteriler, Kasa ve Stok Yönetimi
-              </div>
-            </div>
-          </div>
-          {directRolePending === "manager" ? (
-            <Loader2 className="login-spinner text-blue-700" size={16} />
-          ) : (
-            <ArrowRight size={16} className="text-blue-700" />
-          )}
-        </button>
-
-        <button
-          type="submit"
-          formAction={startTechnicianAction}
-          formNoValidate
-          onClick={handleDirectTechnician}
-          disabled={directRolePending !== null || pending}
-          className="login-direct-btn login-direct-btn-technician"
-          title="Atölye Masası: Tamir, Usta İş Listesi, Arıza Bildirimi & Parça Talebi"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-emerald">
-              <Cog size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>🔧 Atölye Ustası (Mehmet Usta) ile Gir</span>
-                <span className="login-direct-badge login-direct-badge-emerald">USTA</span>
-              </div>
-              <div className="login-direct-subtitle">
-                Atölye İş Listesi, Arıza Tespiti ve Parça İsteme Ekranı
-              </div>
-            </div>
-          </div>
-          {directRolePending === "technician" ? (
-            <Loader2 className="login-spinner text-emerald-700" size={16} />
-          ) : (
-            <ArrowRight size={16} className="text-emerald-700" />
-          )}
-        </button>
-      </div>
-
-      <div className="login-divider" aria-hidden="true">
-        <span>veya 23 usta branşına göre deneyin</span>
-      </div>
-
-      {/* ==================================================================
-          SANAYİPRO'YU MESLEĞİNİZE GÖRE DENEYİN (23 USTA BRANŞINA ÖZEL DEMO)
-          ================================================================== */}
-      <div className="login-branch-demo-card">
-        <div className="login-branch-demo-top">
-          <div className="login-branch-demo-tag">
-            <Sparkles size={14} className="text-amber-500" aria-hidden="true" />
-            <span>23 USTA BRANŞINA ÖZEL DENEYİM</span>
-          </div>
-          <span className="login-branch-demo-pill">İzole Atölye Demosu</span>
-        </div>
-
-        <div className="login-branch-demo-heading">
-          <strong>SanayiPro&apos;yu Mesleğinize Göre Deneyin</strong>
-          <p>
-            Uzmanlık alanınızı seçin, SanayiPro&apos;nun sizin işinizde nasıl çalıştığını görün.
-          </p>
-        </div>
-
-        {/* Branş Arama & Kategori Filtresi */}
-        <div className="login-branch-search-bar">
-          <Search size={15} className="login-branch-search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            value={branchSearch}
-            onChange={(e) => setBranchSearch(e.target.value)}
-            placeholder="Branş veya meslek ara (Motor, Şanzıman, Elektrik...)"
-            className="login-branch-search-input"
-            aria-label="Usta branşı ara"
-          />
-        </div>
-
-        <div className="login-branch-category-tabs" role="tablist" aria-label="Branş Kategorileri">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              role="tab"
-              aria-selected={selectedCategory === cat.id}
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`login-branch-category-btn ${
-                selectedCategory === cat.id ? "is-active" : ""
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 23 Branş Seçici (Kompakt ve Hızlı) */}
-        <div
-          className="login-branch-grid"
-          role="radiogroup"
-          aria-label="SanayiPro Usta Branşları"
-        >
-          {filteredBranches.map((branch) => {
-            const Icon = getBranchIcon(branch?.icon);
-            const isSelected = selectedBranchId === branch.id;
-
-            return (
-              <button
-                key={branch.id}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                onClick={() => setSelectedBranchId(branch.id)}
-                className={`login-branch-item ${isSelected ? "is-selected" : ""}`}
-                title={`${branch.name} — ${branch.craftsmanTitle}`}
-              >
-                <span className="login-branch-item-icon">
-                  <Icon size={15} />
-                </span>
-                <span className="login-branch-item-name">{branch.name}</span>
-                {isSelected && (
-                  <span className="login-branch-item-check" aria-hidden="true">
-                    <Check size={12} strokeWidth={3} />
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          {filteredBranches.length === 0 && (
-            <div className="login-branch-empty">
-              <span>Aradığınız kriterde branş bulunamadı.</span>
-            </div>
-          )}
-        </div>
-
-        {/* Seçili Branş Özeti */}
-        <div className="login-branch-preview">
-          <div className="login-branch-preview-header">
-            <div className="login-branch-preview-icon">
-              <SelectedIcon size={20} />
-            </div>
-            <div className="login-branch-preview-titles">
-              <span className="login-branch-preview-title">
-                {selectedBranch.name} · {selectedBranch.craftsmanTitle}
-              </span>
-              <span className="login-branch-preview-biz">
-                Örnek Atölye: <strong>{selectedBranch.businessName}</strong>
-              </span>
-            </div>
-          </div>
-          <p className="login-branch-preview-desc">
-            {selectedBranch.shortDesc}
-          </p>
-        </div>
-
-        {/* Dinamik Branş Giriş Butonu */}
-        <button
-          type="submit"
-          formAction={startDemoTrialAction}
-          formNoValidate
-          onClick={handleStartBranchDemo}
-          disabled={demoPending || pending}
-          className="login-branch-demo-action-btn"
-        >
-          {demoPending ? (
-            <>
-              <Loader2 className="login-spinner" size={17} aria-hidden="true" />
-              <span>{selectedBranch.craftsmanTitle} Demosu Hazırlanıyor…</span>
-            </>
-          ) : (
-            <>
-              <span className="truncate">
-                {selectedBranch.craftsmanTitle} Demosuna Gir
-              </span>
-              <ArrowRight size={17} aria-hidden="true" />
-            </>
-          )}
-        </button>
-      </div>
-
-      <div className="login-divider" aria-hidden="true">
-        <span>veya kayıtlı işletmenizle giriş yapın</span>
-      </div>
-
-      {/* Hızlı Demo Giriş Kısayolları (Opsiyonel Kolaylık) */}
-      <div className="login-creds-quick-links">
-        <span className="login-creds-hint">Hızlı doldur:</span>
-        <button
-          type="button"
-          className="login-creds-pill"
-          style={
-            email === "superadmin@sanayipro.com"
-              ? { borderColor: "#a855f7", color: "#6b21a8", background: "#f3e8ff", fontWeight: 700 }
-              : { borderColor: "#d8b4fe", color: "#7e22ce", background: "#faf5ff" }
-          }
-          onClick={() => handleFillDemoCreds("superadmin@sanayipro.com", "sanayipro_admin")}
-          title="SaaS Platformu: Abonelikler, Paketler, İşletmeler ve Ödemeler"
-        >
-          👑 Süper Admin
-        </button>
-        <button
-          type="button"
-          className="login-creds-pill"
-          style={email === "admin@sanayipro.com" ? { borderColor: "#3b82f6", color: "#1d4ed8", background: "#eff6ff", fontWeight: 700 } : undefined}
-          onClick={() => handleFillDemoCreds("admin@sanayipro.com", "sanayipro_admin")}
-          title="Oto Servis Paneli: İş Emirleri, Araç Kabul & Kasa"
-        >
-          🏢 Servis Yöneticisi
-        </button>
-        <button
-          type="button"
-          className="login-creds-pill"
-          style={email === "mehmet.usta@sanayipro.com" ? { borderColor: "#10b981", color: "#047857", background: "#ecfdf5", fontWeight: 700 } : undefined}
-          onClick={() => handleFillDemoCreds("mehmet.usta@sanayipro.com", "sanayipro_usta")}
-          title="Atölye Masası: Tamir & Usta Ekranı"
-        >
-          🔧 Usta Girişi
-        </button>
-      </div>
-
-      {email === "superadmin@sanayipro.com" && (
-        <div style={{ background: "#faf5ff", border: "1px solid #e9d5ff", borderRadius: 8, padding: "8px 12px", fontSize: "12px", color: "#6b21a8", marginTop: "8px", display: "flex", alignItems: "flex-start", gap: 8 }}>
-          <Sparkles size={16} className="text-purple-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <strong>Süper Admin (Platform) Paneli</strong>
-            <p style={{ margin: "2px 0 0 0", color: "#7e22ce", fontSize: "11.5px" }}>
-              Giriş yaptığınızda <strong>Abonelikler, Kayıtlı İşletmeler, Paketler ve Ödeme Yönetimi</strong> ekranına yönlendirileceksiniz.
-            </p>
-          </div>
-        </div>
-      )}
-      {email === "admin@sanayipro.com" && (
-        <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 12px", fontSize: "12px", color: "#1e40af", marginTop: "8px", display: "flex", alignItems: "flex-start", gap: 8 }}>
-          <Wrench size={16} className="text-blue-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <strong>Oto Servis Yönetim Paneli</strong>
-            <p style={{ margin: "2px 0 0 0", color: "#1d4ed8", fontSize: "11.5px" }}>
-              Giriş yaptığınızda servisinizin <strong>İş Emirleri, Araç Kabul, Müşteriler, Kasa ve Stok</strong> ekranına yönlendirileceksiniz.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* E-posta Alanı */}
       <div className="login-field">
         <label htmlFor="login-email" className="login-label">
           E-posta
@@ -558,7 +330,6 @@ export function LoginForm({
         </div>
       </div>
 
-      {/* Şifre Alanı */}
       <div className="login-field">
         <div className="login-label-row">
           <label htmlFor="login-password" className="login-label">
@@ -611,7 +382,6 @@ export function LoginForm({
         </div>
       </div>
 
-      {/* Beni Hatırla & Hızlı Link */}
       <div className="login-aux-row">
         <label htmlFor="login-remember" className="login-remember">
           <input
@@ -623,12 +393,11 @@ export function LoginForm({
           />
           <span>Beni hatırla</span>
         </label>
-        <Link href="/app" className="login-direct-link" title="Doğrudan panele eriş">
-          Doğrudan Panele Geç →
+        <Link href="/register" className="login-register-link">
+          Hesabınız yok mu? Kayıt Ol →
         </Link>
       </div>
 
-      {/* Şifre Sıfırlama Paneli */}
       {resetOpen && (
         <div className="login-reset-panel" role="region" aria-label="Şifre Sıfırlama">
           <div className="login-reset-head">
@@ -643,7 +412,7 @@ export function LoginForm({
             </button>
           </div>
           <p className="login-reset-desc">
-            Kayıtlı e-posta adresinizi girin, şifre sıfırlama bağlantısını hemen gönderelim.
+            Kayıtlı e-posta adresinizi girin, şifre sıfırlama bağlantısı gönderelim.
           </p>
           <div className="login-input-wrap">
             <Mail className="login-input-icon" size={18} aria-hidden="true" />
@@ -672,15 +441,15 @@ export function LoginForm({
           )}
           <button
             type="button"
-            onClick={handlePasswordReset}
+            onClick={() => void handlePasswordReset()}
+            disabled={resetPending}
             className="login-reset-submit-btn"
           >
-            Sıfırlama Bağlantısı Gönder
+            {resetPending ? "Gönderiliyor..." : "Sıfırlama Bağlantısı Gönder"}
           </button>
         </div>
       )}
 
-      {/* Hata Bildirimi */}
       {state?.error && (
         <div
           id="login-error-msg"
@@ -693,7 +462,6 @@ export function LoginForm({
         </div>
       )}
 
-      {/* Giriş Butonu */}
       <button
         type="submit"
         disabled={pending}
@@ -713,22 +481,269 @@ export function LoginForm({
         )}
       </button>
 
-      {/* Kayıt Ol Linki */}
-      <div className="login-footer-action">
-        <span>Hesabınız yok mu?</span>{" "}
-        <Link href="/register" className="login-register-link">
-          Kayıt Ol →
-        </Link>
-      </div>
-
-      {/* Demo Talep Et CTA */}
-      <div className="login-divider" aria-hidden="true">
-        <span>veya</span>
-      </div>
-
-      <Link href="/#demo-form" className="login-demo-btn">
+      <Link href="/#iletisim" className="login-demo-btn">
         Özel Demo ve Tanıtım Talep Et
       </Link>
+
+      {/* ==================================================================
+          2. İSTEĞE BAĞLI DEMO SEÇENEKLERİ (Yalnızca Demo Aktifse)
+          ================================================================== */}
+      {demoEnabled && (
+        <>
+          <div className="login-divider" aria-hidden="true">
+            <span>İzole Demo Ortamı (İsteğe Bağlı)</span>
+          </div>
+
+          <div className="login-direct-group">
+            <button
+              type="submit"
+              formAction={startSuperAdminAction}
+              formNoValidate
+              onClick={handleDirectSuperAdmin}
+              disabled={directRolePending !== null || pending}
+              className="login-direct-btn login-direct-btn-superadmin"
+              title="SaaS Platform Yöneticisi: Abonelikler, İşletmeler, Paketler, Ödemeler"
+            >
+              <div className="login-direct-content">
+                <div className="login-direct-icon-box login-direct-icon-purple">
+                  <Sparkles size={17} />
+                </div>
+                <div className="login-direct-text-col">
+                  <div className="login-direct-title-row">
+                    <span>👑 Süper Admin Paneline Gir</span>
+                    <span className="login-direct-badge login-direct-badge-purple">ASIL ADMİN</span>
+                  </div>
+                  <div className="login-direct-subtitle">
+                    Abonelikler, Kayıtlı İşletmeler, Paketler ve Ödeme Yönetimi
+                  </div>
+                </div>
+              </div>
+              {directRolePending === "superadmin" ? (
+                <Loader2 className="login-spinner text-purple-700" size={16} />
+              ) : (
+                <ArrowRight size={16} className="text-purple-700" />
+              )}
+            </button>
+
+            <button
+              type="submit"
+              formAction={startServiceManagerAction}
+              formNoValidate
+              onClick={handleDirectManager}
+              disabled={directRolePending !== null || pending}
+              className="login-direct-btn login-direct-btn-manager"
+              title="Oto Servis Paneli: İş Emirleri, Araç Kabul, Yedek Parça & Kasa"
+            >
+              <div className="login-direct-content">
+                <div className="login-direct-icon-box login-direct-icon-blue">
+                  <Wrench size={17} />
+                </div>
+                <div className="login-direct-text-col">
+                  <div className="login-direct-title-row">
+                    <span>🏢 Servis Yöneticisi Paneline Gir</span>
+                    <span className="login-direct-badge login-direct-badge-blue">DEMO ATÖLYE</span>
+                  </div>
+                  <div className="login-direct-subtitle">
+                    İş Emirleri, Araç Kabul, Müşteriler, Kasa ve Stok Yönetimi
+                  </div>
+                </div>
+              </div>
+              {directRolePending === "manager" ? (
+                <Loader2 className="login-spinner text-blue-700" size={16} />
+              ) : (
+                <ArrowRight size={16} className="text-blue-700" />
+              )}
+            </button>
+
+            <button
+              type="submit"
+              formAction={startTechnicianAction}
+              formNoValidate
+              onClick={handleDirectTechnician}
+              disabled={directRolePending !== null || pending}
+              className="login-direct-btn login-direct-btn-technician"
+              title="Atölye Masası: Tamir, Usta İş Listesi, Arıza Bildirimi & Parça Talebi"
+            >
+              <div className="login-direct-content">
+                <div className="login-direct-icon-box login-direct-icon-emerald">
+                  <Cog size={17} />
+                </div>
+                <div className="login-direct-text-col">
+                  <div className="login-direct-title-row">
+                    <span>🔧 Atölye Ustası (Mehmet Usta) ile Gir</span>
+                    <span className="login-direct-badge login-direct-badge-emerald">DEMO USTA</span>
+                  </div>
+                  <div className="login-direct-subtitle">
+                    Atölye İş Listesi, Arıza Tespiti ve Parça İsteme Ekranı
+                  </div>
+                </div>
+              </div>
+              {directRolePending === "technician" ? (
+                <Loader2 className="login-spinner text-emerald-700" size={16} />
+              ) : (
+                <ArrowRight size={16} className="text-emerald-700" />
+              )}
+            </button>
+          </div>
+
+          <details className="login-demo-disclosure">
+            <summary className="login-demo-disclosure-summary">
+              <span>23 Usta Branşına Göre İzole Demo Deneyin</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </summary>
+
+            <div className="login-branch-demo-card" style={{ marginTop: 10 }}>
+              <div className="login-branch-demo-top">
+                <div className="login-branch-demo-tag">
+                  <Sparkles size={14} className="text-amber-500" aria-hidden="true" />
+                  <span>{CRAFTSMAN_BRANCHES.length} USTA BRANŞINA ÖZEL DENEYİM</span>
+                </div>
+                <span className="login-branch-demo-pill">İzole Atölye Demosu</span>
+              </div>
+
+              <div className="login-branch-demo-heading">
+                <strong>SanayiPro&apos;yu Mesleğinize Göre Deneyin</strong>
+                <p>
+                  Uzmanlık alanınızı seçin, SanayiPro&apos;nun sizin işinizde nasıl çalıştığını görün.
+                </p>
+              </div>
+
+              <div className="login-branch-search-bar">
+                <Search size={15} className="login-branch-search-icon" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={branchSearch}
+                  onChange={(e) => setBranchSearch(e.target.value)}
+                  placeholder="Branş veya meslek ara (Motor, Şanzıman, Elektrik...)"
+                  className="login-branch-search-input"
+                  aria-label="Usta branşı ara"
+                />
+              </div>
+
+              <div className="login-branch-category-tabs" role="tablist" aria-label="Branş Kategorileri">
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedCategory === cat.id}
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={`login-branch-category-btn ${
+                      selectedCategory === cat.id ? "is-active" : ""
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                className="login-branch-grid"
+                role="radiogroup"
+                aria-label="SanayiPro Usta Branşları"
+              >
+                {filteredBranches.map((branch) => {
+                  const isSelected = selectedBranchId === branch.id;
+
+                  return (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => setSelectedBranchId(branch.id)}
+                      className={`login-branch-item ${isSelected ? "is-selected" : ""}`}
+                      title={`${branch.name} — ${branch.craftsmanTitle}`}
+                    >
+                      <span className="login-branch-item-icon">
+                        {renderBranchIcon(branch?.icon, 15)}
+                      </span>
+                      <span className="login-branch-item-name">{branch.name}</span>
+                      {isSelected && (
+                        <span className="login-branch-item-check" aria-hidden="true">
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {filteredBranches.length === 0 && (
+                  <div className="login-branch-empty">
+                    <span>Aradığınız kriterde branş bulunamadı.</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="login-branch-preview">
+                <div className="login-branch-preview-header">
+                  <div className="login-branch-preview-icon">
+                    {renderBranchIcon(selectedBranch?.icon, 20)}
+                  </div>
+                  <div className="login-branch-preview-titles">
+                    <span className="login-branch-preview-title">
+                      {selectedBranch.name} · {selectedBranch.craftsmanTitle}
+                    </span>
+                    <span className="login-branch-preview-biz">
+                      Örnek Atölye: <strong>{selectedBranch.businessName}</strong>
+                    </span>
+                  </div>
+                </div>
+                <p className="login-branch-preview-desc">
+                  {selectedBranch.shortDesc}
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                formAction={startDemoTrialAction}
+                formNoValidate
+                onClick={handleStartBranchDemo}
+                disabled={demoPending || pending}
+                className="login-branch-demo-action-btn"
+              >
+                {demoPending ? (
+                  <>
+                    <Loader2 className="login-spinner" size={17} aria-hidden="true" />
+                    <span>{selectedBranch.craftsmanTitle} Demosu Hazırlanıyor…</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="truncate">
+                      {selectedBranch.craftsmanTitle} Demosuna Gir
+                    </span>
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </>
+                )}
+              </button>
+
+              <div className="login-creds-quick-links" style={{ marginTop: 10 }}>
+                <span className="login-creds-hint">Formu demo bilgisiyle doldur:</span>
+                <button
+                  type="button"
+                  className="login-creds-pill"
+                  onClick={() => handleFillDemoCreds("superadmin@sanayipro.com", "sanayipro_admin")}
+                >
+                  👑 Süper Admin
+                </button>
+                <button
+                  type="button"
+                  className="login-creds-pill"
+                  onClick={() => handleFillDemoCreds("admin@sanayipro.com", "sanayipro_admin")}
+                >
+                  🏢 Servis Yöneticisi
+                </button>
+                <button
+                  type="button"
+                  className="login-creds-pill"
+                  onClick={() => handleFillDemoCreds("mehmet.usta@sanayipro.com", "sanayipro_usta")}
+                >
+                  🔧 Usta Girişi
+                </button>
+              </div>
+            </div>
+          </details>
+        </>
+      )}
     </form>
   );
 }

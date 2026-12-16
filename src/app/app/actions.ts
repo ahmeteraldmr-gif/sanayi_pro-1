@@ -15,6 +15,7 @@ import {
   serverCreateInventoryItem,
   serverCreateStaffMember,
   serverCreateWorkOrder,
+  serverCreateWorkOrderBundle,
   serverCreateWorkOrderPartRequest,
   serverDeleteAppointment,
   serverDeleteCustomer,
@@ -143,6 +144,31 @@ export async function persistWorkOrderAction(input: {
 }) {
   return runAuthorizedAction("work_order.create", () =>
     serverCreateWorkOrder(input),
+  );
+}
+
+export async function persistWorkOrderBundleAction(input: {
+  id?: string;
+  customerId: string;
+  vehicleId: string;
+  primaryTechnicianId?: string | null;
+  complaint: string;
+  diagnosis?: string;
+  intakeKilometer?: number | null;
+  fuelLevel?: number | null;
+  damage?: string;
+  keyCount?: number;
+  leftItems?: string;
+  inspection?: Record<string, string>;
+  checklist?: Record<string, "yes" | "no" | "na">;
+  photos?: readonly { area: string; name: string; dataUrl: string }[];
+  dueAt?: string | null;
+  plannedOperations?: readonly string[];
+  initialNote?: string;
+  authorName?: string;
+}) {
+  return runAuthorizedAction("work_order.create_bundle", () =>
+    serverCreateWorkOrderBundle(input),
   );
 }
 

@@ -67,6 +67,8 @@ export function Dashboard() {
     currentUser,
     quickTechnicianAction,
     activeBranchProfile,
+    activeTenantInfo,
+    isDemo,
   } = useDemo();
   const { data: operations } = useOperations();
   const critical = operations.parts.find(
@@ -238,7 +240,16 @@ export function Dashboard() {
               month: "long",
               year: "numeric",
             })}{" "}
-            · {activeBranchProfile?.businessName || branchName(branchId)}{" "}
+            ·{" "}
+            {isDemo
+              ? activeBranchProfile?.businessName || branchName(branchId)
+              : activeTenantInfo?.organizationName ||
+                operations.settings.business ||
+                activeTenantInfo?.branchName ||
+                branchName(branchId)}{" "}
+            {!isDemo && activeTenantInfo?.branchName
+              ? `(${activeTenantInfo.branchName}) `
+              : ""}
             {currentUser.isTechnician ? "· Atölye Yetkisi" : ""}
           </p>
         </div>
@@ -753,7 +764,7 @@ export function Dashboard() {
               </Button>
             </div>
           )}
-          {branchId === "dortyol" && (
+          {isDemo && branchId === "dortyol" && vehicles.length > 0 && (
             <div>
               <span className="app-attention-icon">
                 <CarFront size={19} />
@@ -765,7 +776,7 @@ export function Dashboard() {
               </Link>
             </div>
           )}
-          {branchId !== "dortyol" && !approvalOrder && (
+          {(!isDemo || branchId !== "dortyol") && !approvalOrder && !critical && (
             <p className="app-attention-empty">
               Bu şubede dikkat gerektiren kayıt yok.
             </p>

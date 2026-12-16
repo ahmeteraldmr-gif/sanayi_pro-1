@@ -33,6 +33,8 @@ export function TechnicianQuickHome({
     branchId,
     currentUser,
     activeBranchProfile,
+    activeTenantInfo,
+    isDemo,
     vehicleFor,
     customerFor,
     quickTechnicianAction,
@@ -123,7 +125,12 @@ export function TechnicianQuickHome({
             </span>
             <h1>Hoş geldin, {currentUser.name}</h1>
             <p>
-              {activeBranchProfile?.businessName || branchName(branchId)} · Tek dokunuşla plaka okut ve iş emri aç
+              {(isDemo
+                ? activeBranchProfile?.businessName
+                : activeTenantInfo?.organizationName) ||
+                operations.settings.business ||
+                branchName(branchId)}{" "}
+              · Tek dokunuşla plaka okut ve iş emri aç
             </p>
           </div>
           <span className="ux-tech-date-pill">

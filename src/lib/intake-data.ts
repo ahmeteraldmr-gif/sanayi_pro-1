@@ -35,9 +35,10 @@ export const intakeChecklist = [
 ] as const;
 export const photoAreas = ["Ön", "Arka", "Sağ", "Sol", "Hasar"] as const;
 export type IntakeInput = IntakeDetails & {
+  id?: string;
   vehicleId: string;
-  mileage: number;
-  fuel: number;
+  mileage: number | null;
+  fuel: number | null;
   complaint: string;
   technicianId: string;
   dueAt: string;

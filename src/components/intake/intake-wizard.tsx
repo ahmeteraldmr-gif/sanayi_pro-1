@@ -63,7 +63,7 @@ export function IntakeWizard({
   const router = useRouter();
   const {data:operations}=useOperations();
   const technicians=operations.employees.filter(e=>e.active);
-  const { vehicles, customers, orders, branchId, acceptVehicle, activeBranchProfile } = useDemo();
+  const { vehicles, customers, orders, branchId, acceptVehicleAsync, activeBranchProfile } = useDemo();
   const intakeTemplates = activeBranchProfile?.quickActions?.length
     ? activeBranchProfile.quickActions.map((qa) => ({
         id: qa.id,
@@ -77,7 +77,7 @@ export function IntakeWizard({
   const [creating, setCreating] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [mileage, setMileage] = useState("");
-  const [fuel, setFuel] = useState(Number(operations.settings.fuel)||25);
+  const [fuel, setFuel] = useState<number | null>(null);
   const [keyCount, setKeyCount] = useState("1");
   const [leftItems, setLeftItems] = useState("");
   const [complaint, setComplaint] = useState("");
@@ -116,22 +116,20 @@ export function IntakeWizard({
 
   function selectVehicle(id: string) {
     setVehicleId(id);
-    const chosen = vehicles.find((v) => v.id === id);
-    const lastKm = chosen?.lastService?.mileage ?? chosen?.mileage ?? 95000;
-    setMileage(String(lastKm + 3450));
-    setFuel(Number(operations.settings.fuel) || 50);
+    setMileage("");
+    setFuel(null);
     setKeyCount("1");
-    setLeftItems("Ruhsat torpidoda");
-    setComplaint("Frenlerden sürtünme sesi geliyor ve periyodik bakım kontrolü.");
+    setLeftItems("");
+    setComplaint("");
     setHasDamage(false);
-    setDamage("Görünür hasar yok.");
+    setDamage("");
     setInspection(DEFAULT_INSPECTION);
     setChecklist({});
     setPhotos([]);
-    setTechnicianId(technicians[0]?.id || "mehmet");
+    setTechnicianId(technicians[0]?.id || "unassigned");
     setDue(defaultAppointmentTime());
     setError("");
-    setStep(1);
+    if (id) setStep(1);
   }
   const vehicle = vehicles.find((item) => item.id === vehicleId);
   const customer = customers.find((item) => item.id === vehicle?.customerId);
@@ -191,30 +189,38 @@ export function IntakeWizard({
     }
     go(step + 1);
   }
-  function finish() {
+  async function finish() {
     if (submitted.current) return;
+    submitted.current = true;
     const dueAt = `${due}:00+03:00`;
-    const result = acceptVehicle({
-      vehicleId,
-      mileage: Number(mileage),
-      fuel,
-      keyCount: Math.max(1, Number(keyCount) || 1),
-      leftItems: leftItems.trim(),
-      inspection,
-      complaint,
-      damage: hasDamage ? damage : "Görünür hasar yok.",
-      checklist,
-      photos,
-      technicianId,
-      dueAt,
-    });
-    if (result.error) {
-      fail(result.error);
-      return;
-    }
-    if (result.orderId) {
-      submitted.current = true;
-      router.push(`/app/work-orders/${result.orderId}`);
+    try {
+      const result = await acceptVehicleAsync({
+        vehicleId,
+        mileage: mileage.trim() ? Number(mileage) : null,
+        fuel,
+        keyCount: Math.max(1, Number(keyCount) || 1),
+        leftItems: leftItems.trim(),
+        inspection,
+        complaint,
+        damage: hasDamage ? damage : "Görünür hasar yok.",
+        checklist,
+        photos,
+        technicianId,
+        dueAt,
+      });
+      if (result.error) {
+        submitted.current = false;
+        fail(result.error);
+        return;
+      }
+      if (result.orderId) {
+        router.push(`/app/work-orders/${result.orderId}`);
+      } else {
+        submitted.current = false;
+      }
+    } catch {
+      submitted.current = false;
+      fail("İş emri kaydedilirken beklenmeyen bir hata oluştu.");
     }
   }
   async function selectPhoto(
@@ -463,13 +469,14 @@ export function IntakeWizard({
                 </div>
               </div>
               <label>
-                Yakıt seviyesi <strong>%{fuel}</strong>
+                Yakıt seviyesi{" "}
+                <strong>{fuel !== null ? `%${fuel}` : "Ölçülmedi (Opsiyonel)"}</strong>
                 <input
                   type="range"
                   min={0}
                   max={100}
                   step={5}
-                  value={fuel}
+                  value={fuel ?? 50}
                   onChange={(event) => setFuel(Number(event.target.value))}
                 />
                 <span className="intake-range-labels">
@@ -779,7 +786,8 @@ export function IntakeWizard({
                   <div>
                     <dt>Kabul durumu</dt>
                     <dd>
-                      {number(Number(mileage))} km · %{fuel} yakıt · {keyCount}{" "}
+                      {number(Number(mileage))} km ·{" "}
+                      {fuel !== null ? `%${fuel} yakıt` : "Yakıt ölçülmedi"} · {keyCount}{" "}
                       anahtar
                     </dd>
                   </div>

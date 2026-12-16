@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import { signUpAction } from "@/app/auth/actions";
 
-export function RegisterForm() {
+const PLAN_LABELS: Record<string, string> = {
+  baslangic: "Başlangıç Paketi · 14 Gün Ücretsiz Deneme",
+  atolye: "Atölye Paketi · 14 Gün Ücretsiz Deneme",
+  profesyonel: "Profesyonel Paket · 14 Gün Ücretsiz Deneme",
+};
+
+export function RegisterForm({ initialPlan = "" }: { initialPlan?: string }) {
   const [state, action, pending] = useActionState(signUpAction, null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -48,6 +54,22 @@ export function RegisterForm() {
 
   return (
     <form action={action} className="register-form" noValidate={false}>
+      <input type="hidden" name="selectedPlan" value={initialPlan} />
+      {initialPlan && PLAN_LABELS[initialPlan] && (
+        <div
+          style={{
+            background: "#eff6ff",
+            border: "1px solid #bfdbfe",
+            borderRadius: 10,
+            padding: "8px 12px",
+            fontSize: "12.5px",
+            color: "#1e40af",
+            fontWeight: 600,
+          }}
+        >
+          Seçilen Paket: {PLAN_LABELS[initialPlan]}
+        </div>
+      )}
       {/* İsim & Soyisim */}
       <div className="register-field">
         <label htmlFor="reg-fullname" className="register-label">

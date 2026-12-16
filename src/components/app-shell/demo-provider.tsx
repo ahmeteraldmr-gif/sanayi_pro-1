@@ -78,8 +78,7 @@ import {
   persistUpdateWorkOrderDetailsAction,
   persistUpdateWorkOrderPartRequestStatusAction,
   persistUpdateWorkOrderQuoteStatusAction,
-  persistWorkOrderAction,
-  persistWorkOrderLaborAction,
+  persistWorkOrderBundleAction,
   persistWorkOrderNoteAction,
   persistWorkOrderStatusAction,
 } from "@/app/app/actions";
@@ -200,7 +199,14 @@ type DemoContextValue = {
     error?: string;
     field?: string;
   };
+  createRecordAsync: (input: NewRecordInput) => Promise<{
+    vehicle?: Vehicle;
+    customer?: Customer;
+    error?: string;
+    field?: string;
+  }>;
   acceptVehicle: (input: IntakeInput) => { orderId?: string; error?: string };
+  acceptVehicleAsync: (input: IntakeInput) => Promise<{ orderId?: string; error?: string }>;
   orders: readonly WorkOrder[];
   branchId: BranchId;
   setBranchId: (id: BranchId) => void;
@@ -244,7 +250,19 @@ type DemoContextValue = {
     status: PartRequestStatus,
   ) => void;
   currentUser: DemoUser;
-  activeBranchProfile: CraftsmanBranchProfile;
+  activeBranchProfile: CraftsmanBranchProfile | null;
+  activeTenantInfo: {
+    organizationId?: string;
+    branchId?: string;
+    organizationName?: string;
+    branchName?: string;
+    displayName?: string;
+    role?: string;
+    branchSlug?: string;
+    isDemo?: boolean;
+    createdAt?: string;
+    plan?: string;
+  } | null;
   switchBranch: (branchId: CraftsmanBranchId) => Promise<void>;
   faultHistory: readonly {
     id: string;
@@ -299,10 +317,13 @@ export function DemoProvider({
     role?: string;
     branchSlug?: string;
     isDemo?: boolean;
+    createdAt?: string;
+    plan?: string;
   } | null;
   initialServerData?: ServerWorkspaceSnapshot | null;
   serverBackendReady?: boolean;
 }) {
+  const isDemoMode = activeTenantInfo?.isDemo === true;
   const scope = useMemo(
     () => getStorageScope(activeTenantInfo),
     [activeTenantInfo],
@@ -311,9 +332,12 @@ export function DemoProvider({
   return (
     <OperationsProvider
       key={`ops-${scope.scopeId}`}
-      branchSlug={activeTenantInfo?.branchSlug}
+      branchSlug={isDemoMode ? activeTenantInfo?.branchSlug : undefined}
       operationsKey={scope.operationsKey}
       initialServerOperations={initialServerData?.operations ?? null}
+      isDemoMode={isDemoMode}
+      organizationName={activeTenantInfo?.organizationName}
+      branchName={activeTenantInfo?.branchName}
     >
       <DemoState
         key={`state-${scope.scopeId}`}
@@ -345,20 +369,22 @@ function DemoState({
     role?: string;
     branchSlug?: string;
     isDemo?: boolean;
+    createdAt?: string;
+    plan?: string;
   } | null;
   scope: StorageScope;
   initialServerData?: ServerWorkspaceSnapshot | null;
   serverBackendReady?: boolean;
 }) {
-  const isDemoMode = activeTenantInfo?.isDemo !== false;
-  const branchSlug = activeTenantInfo?.branchSlug || "motor-mekanik";
+  const isDemoMode = activeTenantInfo?.isDemo === true;
+  const branchSlug = isDemoMode ? (activeTenantInfo?.branchSlug || "motor-mekanik") : undefined;
   const activeBranchProfile = useMemo(
-    () => getBranchProfile(branchSlug),
-    [branchSlug],
+    () => (isDemoMode && branchSlug ? getBranchProfile(branchSlug) : null),
+    [isDemoMode, branchSlug],
   );
   const branchInitialData = useMemo(
-    () => getBranchInitialData(branchSlug),
-    [branchSlug],
+    () => (isDemoMode && branchSlug ? getBranchInitialData(branchSlug) : null),
+    [isDemoMode, branchSlug],
   );
 
   const switchBranch = useCallback(async (newBranchId: CraftsmanBranchId) => {
@@ -379,7 +405,7 @@ function DemoState({
     userRole.toLowerCase().includes("teknisyen");
   const userName =
     activeTenantInfo?.displayName ||
-    (isTechnician ? activeBranchProfile.craftsmanTitle : "Ahmet Yılmaz");
+    (isTechnician ? (activeBranchProfile?.craftsmanTitle || "Usta") : "Kullanıcı");
 
   const currentUser: DemoUser = useMemo(
     () => ({
@@ -397,21 +423,21 @@ function DemoState({
   );
   const [customers, setCustomers] = useLocalRepository<readonly Customer[]>(
     scope.customerKey,
-    !isDemoMode && initialServerData
-      ? initialServerData.customers
-      : branchInitialData.customers,
+    !isDemoMode
+      ? (initialServerData?.customers ?? [])
+      : (branchInitialData?.customers ?? []),
   );
   const [vehicles, setVehicles] = useLocalRepository<readonly Vehicle[]>(
     scope.vehicleKey,
-    !isDemoMode && initialServerData
-      ? initialServerData.vehicles
-      : branchInitialData.vehicles,
+    !isDemoMode
+      ? (initialServerData?.vehicles ?? [])
+      : (branchInitialData?.vehicles ?? []),
   );
   const [orders, setOrders] = useLocalRepository<readonly WorkOrder[]>(
     scope.orderKey,
-    !isDemoMode && initialServerData
-      ? initialServerData.orders
-      : branchInitialData.orders,
+    !isDemoMode
+      ? (initialServerData?.orders ?? [])
+      : (branchInitialData?.orders ?? []),
   );
   const [branchId, setBranchId] = useLocalRepository<BranchId>(
     scope.branchKey,
@@ -423,20 +449,20 @@ function DemoState({
   );
 
   const initialAppointments = useMemo<DemoContextValue["demoAppointments"]>(() => {
-    if (!isDemoMode && initialServerData) {
-      return initialServerData.appointments;
+    if (!isDemoMode) {
+      return initialServerData?.appointments ?? [];
     }
-    const firstVehId = branchInitialData.vehicles[0]?.id || initialVehicles[0].id;
+    const firstVehId = branchInitialData?.vehicles[0]?.id || initialVehicles[0].id;
     return [
       {
-        id: `appointment-${activeBranchProfile.id}-1`,
+        id: `appointment-${activeBranchProfile?.id || "motor-mekanik"}-1`,
         vehicleId: firstVehId,
         at: "2026-10-22T09:00",
-        note: `${activeBranchProfile.name} randevusu`,
+        note: `${activeBranchProfile?.name || "Atölye"} randevusu`,
         branchId: "dortyol",
       },
     ];
-  }, [isDemoMode, initialServerData, activeBranchProfile, branchInitialData.vehicles]);
+  }, [isDemoMode, initialServerData, activeBranchProfile, branchInitialData]);
 
   const [demoAppointments, setAppointments] = useLocalRepository<
     DemoContextValue["demoAppointments"]
@@ -1575,6 +1601,172 @@ function DemoState({
     [isDemoMode, serverBackendReady, setCustomers, setVehicles, announce],
   );
 
+  const createRecordAsync = useCallback(
+    async (input: NewRecordInput) => {
+      if (isDemoMode) {
+        return createRecord(input);
+      }
+      if (!serverBackendReady) {
+        const msg =
+          "Sunucu veritabanı bağlantısı yapılandırılmamış. Gerçek işletme verileri tarayıcıya kaydedilmez.";
+        announce(msg);
+        return { field: "general", error: msg };
+      }
+
+      const plateResult = parseAndValidatePlate(input.plate);
+      if (!plateResult.valid || !plateResult.formatted) {
+        return {
+          field: "plate",
+          error: plateResult.error || "Geçerli bir plaka girin (Örn: 31 ABC 123).",
+        };
+      }
+      const plate = plateResult.formatted;
+      if (
+        vehiclesRef.current.some(
+          (item) => normalizeSearch(item.plate) === normalizeSearch(plate),
+        )
+      ) {
+        return {
+          field: "plate",
+          error: "Bu plakayla kayıtlı bir araç zaten sistemde var.",
+        };
+      }
+      if (
+        input.year !== null &&
+        input.year !== undefined &&
+        (!Number.isInteger(input.year) || input.year < 1950 || input.year > 2027)
+      ) {
+        return {
+          field: "year",
+          error: "Model yılı giriyorsanız 1950–2027 arasında olmalıdır.",
+        };
+      }
+      if (
+        input.mileage !== null &&
+        input.mileage !== undefined &&
+        (!Number.isFinite(input.mileage) || input.mileage < 0 || input.mileage > 2000000)
+      ) {
+        return {
+          field: "mileage",
+          error: "Kilometre 0 ile 2.000.000 arasında olmalıdır.",
+        };
+      }
+
+      const existingCustomer = input.customerId
+        ? customerMapRef.current.get(input.customerId)
+        : undefined;
+      if (input.customerId && !existingCustomer) {
+        return { field: "general", error: "Müşteri bulunamadı." };
+      }
+
+      let formattedPhone = existingCustomer?.phone || "";
+      const nameTrim = existingCustomer?.name || input.name?.trim() || "";
+      if (!existingCustomer) {
+        if (nameTrim.length < 2) {
+          return {
+            field: "name",
+            error: "Müşteri adını ve soyadını girin (en az 2 karakter).",
+          };
+        }
+        const phoneResult = parseAndValidatePhone(input.phone);
+        if (!phoneResult.valid || !phoneResult.formatted) {
+          return {
+            field: "phone",
+            error:
+              phoneResult.error ||
+              "Geçerli bir telefon numarası girin (Örn: 0532 555 01 42).",
+          };
+        }
+        formattedPhone = phoneResult.formatted;
+        const normPhone = formattedPhone.replace(/\D/g, "");
+        if (
+          customersRef.current.some(
+            (item) => item.phone.replace(/\D/g, "") === normPhone,
+          )
+        ) {
+          return {
+            field: "phone",
+            error:
+              "Bu telefonla kayıtlı bir müşteri zaten var. Mevcut müşteri listesinden seçin.",
+          };
+        }
+        const emailResult = validateEmail(input.email || "");
+        if (!emailResult.valid) {
+          return {
+            field: "email",
+            error:
+              emailResult.error ||
+              "Geçerli bir e-posta adresi girin (Örn: ornek@eposta.com).",
+          };
+        }
+      }
+
+      const brandTrim = input.brand?.trim() || "";
+      const modelTrim = input.model?.trim() || "";
+      const combinedModel =
+        brandTrim &&
+        modelTrim &&
+        !modelTrim.toLowerCase().startsWith(brandTrim.toLowerCase())
+          ? `${brandTrim} ${modelTrim}`
+          : modelTrim || brandTrim || "Model belirtilmedi";
+      const parsedMileage =
+        input.mileage && Number.isFinite(input.mileage) && input.mileage > 0
+          ? Math.round(input.mileage)
+          : undefined;
+
+      const res = await persistCustomerAndVehicleAction({
+        customerId: input.customerId || undefined,
+        fullName: nameTrim,
+        phone: formattedPhone,
+        email: input.email?.trim() || undefined,
+        plate,
+        brand: brandTrim || "Belirtilmedi",
+        model: combinedModel,
+        year: input.year ? Number(input.year) : null,
+        kilometer: parsedMileage ?? 0,
+        fuelType: input.fuelType?.trim() || null,
+      });
+
+      if (!res.ok) {
+        announce(res.error);
+        return { field: "general", error: res.error };
+      }
+
+      const persisted = res.data as {
+        customer: { id: string; full_name: string; phone: string; email?: string | null } | null;
+        vehicle: { id: string; plate: string; brand: string; model: string; year: number | null; kilometer: number; fuel_type?: string | null };
+      };
+      const resolvedCustomer: Customer = existingCustomer ?? {
+        id: persisted.customer?.id || `c-${crypto.randomUUID()}`,
+        name: persisted.customer?.full_name || nameTrim,
+        phone: persisted.customer?.phone || formattedPhone,
+        email: persisted.customer?.email ?? (input.email?.trim() || undefined),
+      };
+      const resolvedVehicle: Vehicle = {
+        id: persisted.vehicle.id,
+        plate: persisted.vehicle.plate || plate,
+        brand: persisted.vehicle.brand || brandTrim || undefined,
+        model: persisted.vehicle.model || combinedModel,
+        year: persisted.vehicle.year,
+        mileage: persisted.vehicle.kilometer > 0 ? persisted.vehicle.kilometer : parsedMileage,
+        fuelType: persisted.vehicle.fuel_type ?? (input.fuelType?.trim() || undefined),
+        active: true,
+        customerId: resolvedCustomer.id,
+        lastService: null,
+      };
+
+      if (!existingCustomer && !customersRef.current.some((c) => c.id === resolvedCustomer.id)) {
+        setCustomers((current) => [...current, resolvedCustomer]);
+      }
+      if (!vehiclesRef.current.some((v) => v.id === resolvedVehicle.id)) {
+        setVehicles((current) => [...current, resolvedVehicle]);
+      }
+      announce("Müşteri ve araç veritabanına kaydedildi.");
+      return { vehicle: resolvedVehicle, customer: resolvedCustomer };
+    },
+    [isDemoMode, serverBackendReady, createRecord, setCustomers, setVehicles, announce],
+  );
+
   const acceptVehicle = useCallback(
     (input: IntakeInput) => {
       if (!isDemoMode && !serverBackendReady) {
@@ -1595,15 +1787,18 @@ function DemoState({
             "Bu aracın aktif iş emri var. Mevcut iş emri üzerinden devam edin.",
         };
       if (
-        !Number.isInteger(input.mileage) ||
-        input.mileage < (vehicle.lastService?.mileage ?? 0) ||
-        input.mileage > 9999999
+        input.mileage !== null &&
+        input.mileage !== undefined &&
+        (!Number.isInteger(input.mileage) ||
+          input.mileage < (vehicle.lastService?.mileage ?? 0) ||
+          input.mileage > 9999999)
       )
         return { error: "Kilometre son servis kaydından düşük olamaz." };
       if (
         !input.complaint.trim() ||
-        input.fuel < 0 ||
-        input.fuel > 100 ||
+        (input.fuel !== null &&
+          input.fuel !== undefined &&
+          (input.fuel < 0 || input.fuel > 100)) ||
         !input.damage.trim()
       )
         return {
@@ -1616,8 +1811,11 @@ function DemoState({
         )
       )
         return { error: "Kabul checklist'ini tamamlayın." };
+      const hasValidTech =
+        (technicians.length === 0 && (!input.technicianId || input.technicianId === "unassigned")) ||
+        technicians.some((item) => item.id === input.technicianId);
       if (
-        !technicians.some((item) => item.id === input.technicianId) ||
+        !hasValidTech ||
         !Number.isFinite(Date.parse(input.dueAt)) ||
         Date.parse(input.dueAt) <= Date.now()
       )
@@ -1631,7 +1829,7 @@ function DemoState({
         ) + 1;
       const id = `WO-2026-${String(sequence).padStart(5, "0")}`;
       const assignedTech = technicians.find((item) => item.id === input.technicianId);
-      const techName = assignedTech?.name ?? "Usta";
+      const techName = assignedTech?.name ?? "Atanmadı";
       const parsedStart = input.startedAt ? Date.parse(input.startedAt) : NaN;
       const createdAtIso = Number.isFinite(parsedStart)
         ? new Date(parsedStart).toISOString()
@@ -1650,7 +1848,7 @@ function DemoState({
             {
               id: `note-init-1-${crypto.randomUUID()}`,
               text: cleanNote,
-              author: techName,
+              author: techName === "Atanmadı" ? userName : techName,
               createdAt: nowDateTimeLabel(),
             },
           ]
@@ -1660,8 +1858,8 @@ function DemoState({
         vehicleId: vehicle.id,
         customerId: vehicle.customerId,
         branchId,
-        technicianId: input.technicianId,
-        assigneeIds: [input.technicianId],
+        technicianId: assignedTech?.id ?? "unassigned",
+        assigneeIds: assignedTech?.id ? [assignedTech.id] : [],
         status: "RECEIVED",
         createdAt: createdAtIso,
         dueAt: input.dueAt,
@@ -1671,8 +1869,8 @@ function DemoState({
         diagnosis: plannedOps.length
           ? `Planlanan işlemler: ${plannedOps.join(", ")}`
           : "Tespit bekleniyor.",
-        intakeMileage: input.mileage,
-        fuel: input.fuel,
+        intakeMileage: input.mileage ?? null,
+        fuel: input.fuel ?? null,
         labor: initialLabor,
         parts: [],
         total: 0,
@@ -1695,11 +1893,15 @@ function DemoState({
         },
         timeline: [
           { id: "intake", time: nowTimeLabel(), text: "Araç kabul edildi" },
-          {
-            id: "assignment",
-            time: nowTimeLabel(),
-            text: `${techName} ana usta olarak atandı`,
-          },
+          ...(assignedTech
+            ? [
+                {
+                  id: "assignment",
+                  time: nowTimeLabel(),
+                  text: `${assignedTech.name} ana usta olarak atandı`,
+                },
+              ]
+            : []),
           ...(cleanNote
             ? [
                 {
@@ -1714,41 +1916,29 @@ function DemoState({
       const prevOrders = ordersRef.current;
       setOrders((current) => [order, ...current]);
       if (!isDemoMode && serverBackendReady) {
-        void persistWorkOrderAction({
+        void persistWorkOrderBundleAction({
           customerId: vehicle.customerId,
           vehicleId: vehicle.id,
-          primaryTechnicianId: input.technicianId,
-          complaint: input.complaint.trim(),
+          primaryTechnicianId: assignedTech?.id ?? null,
+          complaint: order.complaint,
           diagnosis: order.diagnosis,
-          intakeKilometer: input.mileage,
-          fuelLevel: input.fuel,
-          intakeChecklistJson: input.checklist,
-          dueAt: input.dueAt,
-        }).then(async (res) => {
+          intakeKilometer: order.intakeMileage,
+          fuelLevel: order.fuel,
+          damage: order.intake?.damage,
+          keyCount: order.intake?.keyCount,
+          leftItems: order.intake?.leftItems,
+          inspection: order.intake?.inspection,
+          checklist: order.intake?.checklist,
+          photos: order.intake?.photos,
+          dueAt: order.dueAt,
+          plannedOperations: plannedOps,
+          initialNote: cleanNote || undefined,
+          authorName: techName === "Atanmadı" ? userName : techName,
+        }).then((res) => {
           if (!res.ok) {
             setOrders(prevOrders);
             announce(res.error);
           } else {
-            const persistedId =
-              res.data && typeof res.data === "object" && "id" in res.data && typeof res.data.id === "string"
-                ? res.data.id
-                : null;
-            if (persistedId) {
-              for (const opName of plannedOps) {
-                await persistWorkOrderLaborAction({
-                  workOrderId: persistedId,
-                  name: opName,
-                  hourlyRate: 0,
-                });
-              }
-              if (cleanNote) {
-                await persistWorkOrderNoteAction({
-                  workOrderId: persistedId,
-                  content: cleanNote,
-                  authorName: techName,
-                });
-              }
-            }
             announce(`${vehicle.plate} için iş emri veritabanına kaydedildi.`);
           }
         });
@@ -1757,7 +1947,198 @@ function DemoState({
       announce(`${vehicle.plate} için ${id} oluşturuldu.`);
       return { orderId: id };
     },
-    [isDemoMode, serverBackendReady, technicians, branchId, setOrders, announce],
+    [isDemoMode, serverBackendReady, technicians, branchId, userName, setOrders, announce],
+  );
+
+  const acceptVehicleAsync = useCallback(
+    async (input: IntakeInput): Promise<{ orderId?: string; error?: string }> => {
+      if (isDemoMode) {
+        return acceptVehicle(input);
+      }
+      if (!serverBackendReady) {
+        const msg =
+          "Sunucu veritabanı bağlantısı yapılandırılmamış. İş emri oluşturulamadı.";
+        announce(msg);
+        return { error: msg };
+      }
+      const vehicle = vehicleMapRef.current.get(input.vehicleId);
+      if (!vehicle) return { error: "Önce bir araç seçin." };
+      if (
+        ordersRef.current.some(
+          (item) => item.vehicleId === vehicle.id && isActive(item.status),
+        )
+      ) {
+        return {
+          error:
+            "Bu aracın aktif iş emri var. Mevcut iş emri üzerinden devam edin.",
+        };
+      }
+      if (
+        input.mileage !== null &&
+        input.mileage !== undefined &&
+        (!Number.isInteger(input.mileage) ||
+          input.mileage < (vehicle.lastService?.mileage ?? 0) ||
+          input.mileage > 9999999)
+      ) {
+        return { error: "Kilometre son servis kaydından düşük olamaz." };
+      }
+      if (
+        !input.complaint.trim() ||
+        (input.fuel !== null &&
+          input.fuel !== undefined &&
+          (input.fuel < 0 || input.fuel > 100)) ||
+        !input.damage.trim()
+      ) {
+        return {
+          error: "Şikâyet, yakıt ve mevcut hasar bilgisini tamamlayın.",
+        };
+      }
+      if (
+        operationsRef.current.settings.checklist !== "İsteğe bağlı" &&
+        intakeChecklist.some(
+          (item) => !["yes", "no", "na"].includes(input.checklist[item.id]),
+        )
+      ) {
+        return { error: "Kabul checklist'ini tamamlayın." };
+      }
+      const hasValidTech =
+        (technicians.length === 0 && (!input.technicianId || input.technicianId === "unassigned")) ||
+        technicians.some((item) => item.id === input.technicianId);
+      if (
+        !hasValidTech ||
+        !Number.isFinite(Date.parse(input.dueAt)) ||
+        Date.parse(input.dueAt) <= Date.now()
+      ) {
+        return { error: "Usta ve geçerli bir teslim hedefi seçin." };
+      }
+
+      const assignedTech = technicians.find((item) => item.id === input.technicianId);
+      const techName = assignedTech?.name ?? "Atanmadı";
+      const authorName = techName === "Atanmadı" ? userName : techName;
+      const plannedOps = (input.plannedOperations ?? [])
+        .map((op) => op.trim())
+        .filter(Boolean);
+      const cleanNote = input.technicianNote?.trim() ?? "";
+      const diagnosisText = plannedOps.length
+        ? `Planlanan işlemler: ${plannedOps.join(", ")}`
+        : "Tespit bekleniyor.";
+      const clientOrderId = input.id && /^[0-9a-f-]{36}$/i.test(input.id)
+        ? input.id
+        : crypto.randomUUID();
+
+      const res = await persistWorkOrderBundleAction({
+        id: clientOrderId,
+        customerId: vehicle.customerId,
+        vehicleId: vehicle.id,
+        primaryTechnicianId: assignedTech?.id ?? null,
+        complaint: input.complaint.trim(),
+        diagnosis: diagnosisText,
+        intakeKilometer: input.mileage ?? null,
+        fuelLevel: input.fuel ?? null,
+        damage: input.damage.trim(),
+        keyCount: input.keyCount ?? 1,
+        leftItems: input.leftItems ?? "",
+        inspection: input.inspection,
+        checklist: input.checklist,
+        photos: input.photos,
+        dueAt: input.dueAt,
+        plannedOperations: plannedOps,
+        initialNote: cleanNote || undefined,
+        authorName,
+      });
+
+      if (!res.ok) {
+        announce(res.error);
+        return { error: res.error };
+      }
+
+      const payload = res.data as {
+        workOrder: { id: string; order_number?: string };
+      };
+      const realId = payload.workOrder?.id || clientOrderId;
+      const parsedStart = input.startedAt ? Date.parse(input.startedAt) : NaN;
+      const createdAtIso = Number.isFinite(parsedStart)
+        ? new Date(parsedStart).toISOString()
+        : new Date().toISOString();
+
+      if (!ordersRef.current.some((o) => o.id === realId)) {
+        const order: WorkOrder = {
+          id: realId,
+          vehicleId: vehicle.id,
+          customerId: vehicle.customerId,
+          branchId,
+          technicianId: assignedTech?.id ?? "unassigned",
+          assigneeIds: assignedTech?.id ? [assignedTech.id] : [],
+          status: "RECEIVED",
+          createdAt: createdAtIso,
+          dueAt: input.dueAt,
+          updatedLabel: "Az önce",
+          stageDuration: "Az önce",
+          complaint: input.complaint.trim(),
+          diagnosis: diagnosisText,
+          intakeMileage: input.mileage ?? null,
+          fuel: input.fuel ?? null,
+          labor: plannedOps.map((name, idx) => ({
+            id: `labor-init-${idx + 1}-${crypto.randomUUID()}`,
+            name,
+            amount: 0,
+          })),
+          parts: [],
+          total: 0,
+          paid: 0,
+          quoteRevision: 0,
+          approval: "PENDING",
+          approvalChannel: "",
+          quoteStatus: "DRAFT",
+          quoteItems: [],
+          partRequests: [],
+          notes: cleanNote
+            ? [
+                {
+                  id: `note-init-1-${crypto.randomUUID()}`,
+                  text: cleanNote,
+                  author: authorName,
+                  createdAt: nowDateTimeLabel(),
+                },
+              ]
+            : [],
+          additionalCosts: 0,
+          intake: {
+            damage: input.damage.trim(),
+            keyCount: input.keyCount ?? 1,
+            leftItems: input.leftItems ?? "",
+            inspection: input.inspection ? { ...input.inspection } : undefined,
+            checklist: { ...input.checklist },
+            photos: [...input.photos],
+          },
+          timeline: [
+            { id: "intake", time: nowTimeLabel(), text: "Araç kabul edildi" },
+            ...(assignedTech
+              ? [
+                  {
+                    id: "assignment",
+                    time: nowTimeLabel(),
+                    text: `${assignedTech.name} ana usta olarak atandı`,
+                  },
+                ]
+              : []),
+            ...(cleanNote
+              ? [
+                  {
+                    id: "init-note",
+                    time: nowTimeLabel(),
+                    text: "Usta ön notu eklendi",
+                  },
+                ]
+              : []),
+          ],
+        };
+        setOrders((current) => [order, ...current]);
+      }
+      announce(`${vehicle.plate} için iş emri veritabanına kaydedildi.`);
+      return { orderId: realId };
+    },
+    [isDemoMode, serverBackendReady, acceptVehicle, technicians, branchId, userName, setOrders, announce],
   );
 
   const changeStatus = useCallback(
@@ -1789,7 +2170,7 @@ function DemoState({
                     title:
                       currentOrder.labor.map((line) => line.name).join(", ") ||
                       currentOrder.complaint,
-                    mileage: currentOrder.intakeMileage,
+                    mileage: currentOrder.intakeMileage ?? vehicle.mileage ?? 0,
                   },
                 }
               : vehicle,
@@ -2600,7 +2981,9 @@ function DemoState({
       vehicleFor,
       customerFor,
       createRecord,
+      createRecordAsync,
       acceptVehicle,
+      acceptVehicleAsync,
       orders,
       branchId,
       setBranchId,
@@ -2615,6 +2998,7 @@ function DemoState({
       updatePartRequestStatus,
       currentUser,
       activeBranchProfile,
+      activeTenantInfo: activeTenantInfo ?? null,
       switchBranch,
       faultHistory,
       saveFaultQuery,
@@ -2626,6 +3010,7 @@ function DemoState({
       isDemoMode,
       currentUser,
       activeBranchProfile,
+      activeTenantInfo,
       switchBranch,
       faultHistory,
       saveFaultQuery,
@@ -2652,7 +3037,9 @@ function DemoState({
       vehicleFor,
       customerFor,
       createRecord,
+      createRecordAsync,
       acceptVehicle,
+      acceptVehicleAsync,
       orders,
       branchId,
       setBranchId,

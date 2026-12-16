@@ -642,7 +642,8 @@ export function CalendarPage() {
     const success = demo.addAppointment(
       newSelectedVehicleId,
       atISO,
-      newNote.trim() || `${demo.activeBranchProfile.name} Randevusu`,
+      newNote.trim() ||
+        `${demo.activeBranchProfile?.name ?? demo.activeTenantInfo?.branchName ?? "Servis"} Randevusu`,
       newTechnicianId || undefined,
       newStatus || "Planlandı",
     );
@@ -824,7 +825,10 @@ export function CalendarPage() {
           )}
         </div>
         <div className="text-xs text-slate-500 font-medium">
-          Çalışma Saatleri: <strong>08:00 – 19:00</strong> · {demo.activeBranchProfile.name}
+          Çalışma Saatleri: <strong>08:00 – 19:00</strong> ·{" "}
+          {demo.activeBranchProfile?.name ||
+            demo.activeTenantInfo?.branchName ||
+            "Atölye"}
         </div>
       </div>
 

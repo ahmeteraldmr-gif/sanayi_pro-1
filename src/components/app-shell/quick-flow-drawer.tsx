@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, type ChangeEvent, type FormEvent } from "react";
+import { useState, useMemo, useEffect, useRef, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -99,9 +99,13 @@ export function QuickFlowDrawer({
   const [technicianNote, setTechnicianNote] = useState("");
   const [startDate, setStartDate] = useState(todayDateInput);
   const [mileageInput, setMileageInput] = useState<string>("");
+  const [mileageError, setMileageError] = useState<string>("");
+  const [fuelInput, setFuelInput] = useState<string>("");
   const [selectedTechId, setSelectedTechId] = useState<string>("");
   const [photos, setPhotos] = useState<IntakePhoto[]>([]);
   const [readingPhoto, setReadingPhoto] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const pendingOrderIdRef = useRef<string>("");
 
   const [appointmentAt, setAppointmentAt] = useState<string>(defaultAppointmentTime());
   const [appointmentNote, setAppointmentNote] = useState<string>("");
@@ -125,11 +129,14 @@ export function QuickFlowDrawer({
       setMatchedExistingCustomerId("");
       setActiveTab("intake");
       setDrawerError("");
+      setMileageError("");
       setComplaintText("");
       setTechnicianNote("");
       setStartDate(todayDateInput());
       setPhotos([]);
       setMileageInput("");
+      setFuelInput("");
+      setIsSubmitting(false);
       setSelectedOperations([activeTemplates[0]?.label || "Yağ Bakımı"]);
       setCustomOperationInput("");
     }
@@ -298,10 +305,11 @@ export function QuickFlowDrawer({
     }
   };
 
-  const handleQuickIntakeSubmit = (e: FormEvent) => {
+  const handleQuickIntakeSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!foundVehicle) return;
+    if (!foundVehicle || isSubmitting) return;
     setDrawerError("");
+    setMileageError("");
 
     const opsList = [...selectedOperations];
     if (customOperationInput.trim() && !opsList.includes(customOperationInput.trim())) {
@@ -317,46 +325,77 @@ export function QuickFlowDrawer({
     }
 
     const minKm = foundVehicle.lastService?.mileage ?? 0;
-    const rawKm = mileageInput.trim()
-      ? Number(mileageInput)
-      : (foundVehicle.mileage ?? minKm);
-    const km = Number.isInteger(rawKm) && rawKm >= minKm ? rawKm : minKm;
-    const techId = selectedTechId || sortedTechs[0]?.id || "mehmet";
+    let resolvedMileage: number | null = null;
+    if (mileageInput.trim()) {
+      const parsedKm = Number(mileageInput.trim());
+      if (!Number.isInteger(parsedKm) || parsedKm < minKm || parsedKm > 9999999) {
+        setMileageError(
+          minKm > 0
+            ? `Kilometre en az ${number(minKm)} km olmalıdır.`
+            : "Geçerli bir tam sayı kilometre girin (0 – 9.999.999).",
+        );
+        return;
+      }
+      resolvedMileage = parsedKm;
+    }
 
+    let resolvedFuel: number | null = null;
+    if (fuelInput.trim()) {
+      const parsedFuel = Number(fuelInput.trim());
+      if (!Number.isFinite(parsedFuel) || parsedFuel < 0 || parsedFuel > 100) {
+        setDrawerError("Yakıt seviyesi %0 ile %100 arasında olmalıdır.");
+        return;
+      }
+      resolvedFuel = Math.round(parsedFuel);
+    }
+
+    const techId = selectedTechId || sortedTechs[0]?.id || "unassigned";
     const dueIso = new Date(
       Math.max(Date.now() + 4 * 3600 * 1000, Date.parse(`${startDate}T18:00:00+03:00`) || 0),
     ).toISOString();
 
-    const result = demo.acceptVehicle({
-      vehicleId: foundVehicle.id,
-      mileage: km,
-      fuel: 50,
-      damage: "Hızlı servis kabulü ile kaydedildi.",
-      complaint: finalComplaint,
-      technicianId: techId,
-      dueAt: dueIso,
-      startedAt: startDate ? `${startDate}T09:00:00+03:00` : undefined,
-      technicianNote: technicianNote.trim() || undefined,
-      plannedOperations: opsList,
-      checklist: {
-        registration: "yes",
-        key: "yes",
-        spare: "yes",
-        tools: "yes",
-        valuables: "yes",
-      },
-      photos,
-    });
-
-    if (result.error) {
-      setDrawerError(result.error);
-      return;
+    if (!pendingOrderIdRef.current) {
+      pendingOrderIdRef.current = crypto.randomUUID();
     }
 
-    demo.announce(`${foundVehicle.plate} için hızlı iş emri oluşturuldu.`);
-    onOpenChange(false);
-    if (result.orderId) {
-      router.push(`/app/work-orders/${result.orderId}`);
+    setIsSubmitting(true);
+    try {
+      const result = await demo.acceptVehicleAsync({
+        id: pendingOrderIdRef.current,
+        vehicleId: foundVehicle.id,
+        mileage: resolvedMileage,
+        fuel: resolvedFuel,
+        damage: "Hızlı servis kabulünde hasar kaydı girilmedi.",
+        complaint: finalComplaint,
+        technicianId: techId,
+        dueAt: dueIso,
+        startedAt: startDate ? `${startDate}T09:00:00+03:00` : undefined,
+        technicianNote: technicianNote.trim() || undefined,
+        plannedOperations: opsList,
+        checklist: {
+          registration: "na",
+          key: "na",
+          spare: "na",
+          tools: "na",
+          valuables: "na",
+        },
+        photos,
+      });
+
+      if (result.error) {
+        setDrawerError(result.error);
+        return;
+      }
+
+      pendingOrderIdRef.current = "";
+      onOpenChange(false);
+      if (result.orderId) {
+        router.push(`/app/work-orders/${result.orderId}`);
+      }
+    } catch {
+      setDrawerError("İş emri sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyebilirsiniz.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -390,8 +429,9 @@ export function QuickFlowDrawer({
     setPaymentAmount("");
   };
 
-  const handleNewVehicleSubmit = (e: FormEvent, overrideCustomerId = "") => {
+  const handleNewVehicleSubmit = async (e: FormEvent, overrideCustomerId = "") => {
     e.preventDefault();
+    if (isSubmitting) return;
     setDrawerError("");
     setMatchedExistingCustomerId("");
     const form = new FormData(e.currentTarget as HTMLFormElement);
@@ -408,38 +448,44 @@ export function QuickFlowDrawer({
       return;
     }
 
-    const res = demo.createRecord({
-      customerId: overrideCustomerId,
-      name,
-      phone,
-      plate,
-      brand,
-      model,
-      year: yearNum,
-      mileage: null,
-      fuelType: undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await demo.createRecordAsync({
+        customerId: overrideCustomerId,
+        name,
+        phone,
+        plate,
+        brand,
+        model,
+        year: yearNum,
+        mileage: null,
+        fuelType: undefined,
+      });
 
-    if (res.error) {
-      if (res.field === "phone") {
-        const cleanDigits = phone.replace(/\D/g, "");
-        const matched = cleanDigits
-          ? demo.customers.find((c) => c.phone.replace(/\D/g, "") === cleanDigits)
-          : undefined;
-        if (matched) setMatchedExistingCustomerId(matched.id);
+      if (res.error) {
+        if (res.field === "phone") {
+          const cleanDigits = phone.replace(/\D/g, "");
+          const matched = cleanDigits
+            ? demo.customers.find((c) => c.phone.replace(/\D/g, "") === cleanDigits)
+            : undefined;
+          if (matched) setMatchedExistingCustomerId(matched.id);
+        }
+        setDrawerError(res.error);
+        return;
       }
-      setDrawerError(res.error);
-      return;
-    }
 
-    if (res.vehicle) {
-      setSelectedVehicleOverrideId(res.vehicle.id);
-      setSearchPlateQuery(res.vehicle.plate);
-      setForceCreateVehicle(false);
-      setMatchedExistingCustomerId("");
-      setActiveTab("intake");
-      setMileageInput("");
-      demo.announce(`${res.vehicle.plate} kaydedildi. Şimdi iş emrini tamamlayabilirsiniz.`);
+      if (res.vehicle) {
+        setSelectedVehicleOverrideId(res.vehicle.id);
+        setSearchPlateQuery(res.vehicle.plate);
+        setForceCreateVehicle(false);
+        setMatchedExistingCustomerId("");
+        setActiveTab("intake");
+        setMileageInput("");
+        setMileageError("");
+        demo.announce(`${res.vehicle.plate} kaydedildi. Şimdi iş emrini tamamlayabilirsiniz.`);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -746,30 +792,37 @@ export function QuickFlowDrawer({
                       variant="outline"
                       size="sm"
                       style={{ marginTop: "8px" }}
-                      onClick={(ev) => {
+                      onClick={async (ev) => {
+                        if (isSubmitting) return;
                         const form = ev.currentTarget.closest("form");
                         if (!form) return;
                         const fd = new FormData(form);
-                        const retryRes = demo.createRecord({
-                          customerId: matchedExistingCustomerId,
-                          name: String(fd.get("name") || ""),
-                          phone: String(fd.get("phone") || ""),
-                          plate: String(fd.get("plate") || newVehiclePlate || searchPlateQuery),
-                          brand: String(fd.get("brand") || ""),
-                          model: String(fd.get("model") || ""),
-                          year: fd.get("year") ? Number(fd.get("year")) : null,
-                          mileage: null,
-                        });
-                        if (retryRes.error) {
-                          setDrawerError(retryRes.error);
-                        } else if (retryRes.vehicle) {
-                          setSelectedVehicleOverrideId(retryRes.vehicle.id);
-                          setSearchPlateQuery(retryRes.vehicle.plate);
-                          setForceCreateVehicle(false);
-                          setMatchedExistingCustomerId("");
-                          setActiveTab("intake");
-                          setMileageInput("");
-                          demo.announce(`${retryRes.vehicle.plate} mevcut müşteriye eklendi.`);
+                        setIsSubmitting(true);
+                        try {
+                          const retryRes = await demo.createRecordAsync({
+                            customerId: matchedExistingCustomerId,
+                            name: String(fd.get("name") || ""),
+                            phone: String(fd.get("phone") || ""),
+                            plate: String(fd.get("plate") || newVehiclePlate || searchPlateQuery),
+                            brand: String(fd.get("brand") || ""),
+                            model: String(fd.get("model") || ""),
+                            year: fd.get("year") ? Number(fd.get("year")) : null,
+                            mileage: null,
+                          });
+                          if (retryRes.error) {
+                            setDrawerError(retryRes.error);
+                          } else if (retryRes.vehicle) {
+                            setSelectedVehicleOverrideId(retryRes.vehicle.id);
+                            setSearchPlateQuery(retryRes.vehicle.plate);
+                            setForceCreateVehicle(false);
+                            setMatchedExistingCustomerId("");
+                            setActiveTab("intake");
+                            setMileageInput("");
+                            setMileageError("");
+                            demo.announce(`${retryRes.vehicle.plate} mevcut müşteriye eklendi.`);
+                          }
+                        } finally {
+                          setIsSubmitting(false);
                         }
                       }}
                     >
@@ -780,8 +833,8 @@ export function QuickFlowDrawer({
                 </div>
               )}
 
-              <Button type="submit" size="lg" className="ux-full-btn">
-                <CheckCircle2 size={18} /> Kaydet ve İş Emrine Geç
+              <Button type="submit" size="lg" disabled={isSubmitting} className="ux-full-btn">
+                <CheckCircle2 size={18} /> {isSubmitting ? "Kaydediliyor..." : "Kaydet ve İş Emrine Geç"}
               </Button>
             </form>
           </div>
@@ -793,29 +846,56 @@ export function QuickFlowDrawer({
             <div className="ux-drawer-two-col">
               <div className="ux-drawer-field-group">
                 <label className="ux-drawer-field-label" htmlFor="quick-wo-km">
-                  Kilometre
+                  Kilometre (opsiyonel)
                 </label>
                 <input
                   id="quick-wo-km"
                   type="number"
                   inputMode="numeric"
-                  min={foundVehicle.lastService?.mileage ?? 0}
-                  defaultValue={foundVehicle.mileage || foundVehicle.lastService?.mileage || ""}
-                  placeholder="Örn. 96400"
-                  onChange={(e) => setMileageInput(e.target.value)}
+                  value={mileageInput}
+                  aria-invalid={Boolean(mileageError)}
+                  placeholder={
+                    foundVehicle.lastService?.mileage || foundVehicle.mileage
+                      ? `Örn. ${foundVehicle.lastService?.mileage ?? foundVehicle.mileage}`
+                      : "Ölçülmedi"
+                  }
+                  onChange={(e) => {
+                    setMileageInput(e.target.value);
+                    if (mileageError) setMileageError("");
+                  }}
                 />
+                {mileageError && (
+                  <p className="records-error" role="alert" style={{ margin: "4px 0 0" }}>
+                    {mileageError}
+                  </p>
+                )}
               </div>
               <div className="ux-drawer-field-group">
-                <label className="ux-drawer-field-label" htmlFor="quick-wo-date">
-                  İşe Başlama Tarihi
+                <label className="ux-drawer-field-label" htmlFor="quick-wo-fuel">
+                  Yakıt % (opsiyonel)
                 </label>
                 <input
-                  id="quick-wo-date"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  id="quick-wo-fuel"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100}
+                  value={fuelInput}
+                  placeholder="Ölçülmedi"
+                  onChange={(e) => setFuelInput(e.target.value)}
                 />
               </div>
+            </div>
+            <div className="ux-drawer-field-group">
+              <label className="ux-drawer-field-label" htmlFor="quick-wo-date">
+                İşe Başlama Tarihi
+              </label>
+              <input
+                id="quick-wo-date"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
             </div>
 
             <div className="ux-drawer-field-group">
@@ -974,10 +1054,11 @@ export function QuickFlowDrawer({
             <Button
               type="submit"
               size="lg"
-              disabled={readingPhoto}
+              disabled={readingPhoto || isSubmitting}
               className="ux-full-btn ux-intake-submit-btn"
             >
-              <CheckCircle2 size={18} /> Hızlı İş Emrini Oluştur
+              <CheckCircle2 size={18} />{" "}
+              {isSubmitting ? "Kaydediliyor..." : "Hızlı İş Emrini Oluştur"}
             </Button>
           </form>
         )}

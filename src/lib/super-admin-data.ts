@@ -128,9 +128,14 @@ export const PLATFORM_PACKAGES: PlatformPackage[] = [
 ];
 
 // Helper: Calculate remaining days
-export function calculateRemainingDays(endDate: string, fromDateStr = "2026-10-27"): number {
+// Helper: Calculate remaining days from actual current date (or optional reference date)
+export function calculateRemainingDays(
+  endDate: string,
+  fromDateStr: string = new Date().toISOString().slice(0, 10),
+): number {
   const target = new Date(endDate);
   const from = new Date(fromDateStr);
+  if (Number.isNaN(target.getTime()) || Number.isNaN(from.getTime())) return 0;
   const diffTime = target.getTime() - from.getTime();
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
@@ -139,7 +144,7 @@ export function calculateRemainingDays(endDate: string, fromDateStr = "2026-10-2
 export function calculateBusinessStatus(
   endDate: string,
   isSuspended: boolean,
-  fromDateStr = "2026-10-27",
+  fromDateStr: string = new Date().toISOString().slice(0, 10),
 ): BusinessStatus {
   if (isSuspended) return "SUSPENDED";
   const days = calculateRemainingDays(endDate, fromDateStr);

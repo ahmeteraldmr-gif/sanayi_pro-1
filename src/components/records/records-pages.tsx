@@ -535,11 +535,16 @@ function VehicleModal({
   onOpenChange: (open: boolean) => void;
   onCompleted: (newVehicle: Vehicle) => void;
 }) {
-  const { createRecord, replaceCustomerVehicle } = useDemo();
+  const { createRecordAsync, replaceCustomerVehicle } = useDemo();
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
+    setError("");
+    setSubmitting(true);
+    try {
     const form = new FormData(event.currentTarget);
     const plate = String(form.get("plate") ?? "");
     const brand = String(form.get("brand") ?? "");
@@ -566,7 +571,7 @@ function VehicleModal({
         onOpenChange(false);
       }
     } else {
-      const res = createRecord({
+      const res = await createRecordAsync({
         customerId: customer.id,
         name: customer.name,
         phone: customer.phone,
@@ -586,6 +591,9 @@ function VehicleModal({
         onCompleted(res.vehicle);
         onOpenChange(false);
       }
+    }
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -818,7 +826,7 @@ export function CustomerDetail({
           vehicleModel: v?.model ?? "",
           isPassive: v?.active === false,
           date: o.completedAt || "21 Ekim 2026",
-          mileage: o.intakeMileage,
+          mileage: o.intakeMileage ?? 0,
           title: o.labor.map((l) => l.name).join(", ") || o.complaint,
           description: `İş Emri #${o.id} · ${money(o.total)}`,
           orderId: o.id,

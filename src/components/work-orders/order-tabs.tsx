@@ -127,27 +127,35 @@ export function SummaryTab({ order }: { order: WorkOrder }) {
           <Gauge size={17} className="text-muted-foreground shrink-0" />
           <div>
             <span className="app-metric-label">Kabul Kilometresi</span>
-            <strong className="app-metric-value">{number(order.intakeMileage)} km</strong>
+            <strong className="app-metric-value">
+              {order.intakeMileage !== null && order.intakeMileage !== undefined
+                ? `${number(order.intakeMileage)} km`
+                : "Ölçülmedi"}
+            </strong>
           </div>
         </div>
         <div className="app-order-metric">
           <Fuel size={17} className="text-muted-foreground shrink-0" />
           <div>
             <span className="app-metric-label">Yakıt Seviyesi</span>
-            <strong className="app-metric-value">%{order.fuel}</strong>
+            <strong className="app-metric-value">
+              {order.fuel !== null && order.fuel !== undefined ? `%${order.fuel}` : "Ölçülmedi"}
+            </strong>
           </div>
         </div>
       </div>
 
       {/* 4. Akıllı Kilometre Uyarısı */}
-      {order.intakeMileage < previousMileage && (
-        <div className="app-compact-warning">
-          <CircleAlert size={16} className="text-amber-600 shrink-0" />
-          <span>
-            <strong>Kilometre kontrolü gerekli:</strong> Giriş {number(order.intakeMileage)} km, önceki servis {number(previousMileage)} km. Lütfen göstergeyi teyit edin.
-          </span>
-        </div>
-      )}
+      {order.intakeMileage !== null &&
+        order.intakeMileage !== undefined &&
+        order.intakeMileage < previousMileage && (
+          <div className="app-compact-warning">
+            <CircleAlert size={16} className="text-amber-600 shrink-0" />
+            <span>
+              <strong>Kilometre kontrolü gerekli:</strong> Giriş {number(order.intakeMileage)} km, önceki servis {number(previousMileage)} km. Lütfen göstergeyi teyit edin.
+            </span>
+          </div>
+        )}
 
       {/* 5. Kompakt Müşteri Onayı Bloğu */}
       {pendingAmount > 0 ? (

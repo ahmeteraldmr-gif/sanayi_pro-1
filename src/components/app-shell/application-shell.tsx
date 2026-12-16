@@ -50,7 +50,6 @@ import {
 import { useDemo, useNotice } from "./demo-provider";
 import { QuickActions } from "./quick-actions";
 import { useLocalReady, useLocalRepository } from "@/lib/local-repository";
-import { signOutAction } from "@/app/auth/actions";
 import {
   calculateRemainingDays,
   INITIAL_BUSINESSES,
@@ -76,10 +75,16 @@ type SmartAlert = {
 interface ApplicationShellProps {
   children: ReactNode;
   activeTenantInfo?: {
+    organizationId?: string;
+    branchId?: string;
     organizationName?: string;
     branchName?: string;
     displayName?: string;
     role?: string;
+    branchSlug?: string;
+    isDemo?: boolean;
+    createdAt?: string;
+    plan?: string;
   } | null;
 }
 
@@ -289,10 +294,6 @@ export function ApplicationShell({
     "super-admin:businesses",
     INITIAL_BUSINESSES,
   );
-  const currentBiz = businesses[0];
-  const remainingDays = currentBiz ? calculateRemainingDays(currentBiz.endDate) : 30;
-  const isSuspended = currentBiz?.isSuspended ?? false;
-  const isExpired = remainingDays <= 0 || isSuspended;
   const {
     branchId,
     setBranchId,
@@ -306,7 +307,35 @@ export function ApplicationShell({
     activeBranchProfile,
     switchBranch,
     currentUser,
+    isDemo,
   } = useDemo();
+
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
+  const matchedBiz =
+    !isDemo && activeTenantInfo?.organizationId
+      ? businesses.find((b) => b.organizationId === activeTenantInfo.organizationId)
+      : undefined;
+  const trialEndDate = useMemo(() => {
+    if (isDemo || matchedBiz || !activeTenantInfo?.createdAt) return null;
+    const parsed = new Date(activeTenantInfo.createdAt);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return new Date(parsed.getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
+  }, [isDemo, matchedBiz, activeTenantInfo]);
+  const planTitle =
+    matchedBiz?.packageName ||
+    (activeTenantInfo?.plan === "baslangic"
+      ? "Başlangıç Paketi"
+      : activeTenantInfo?.plan === "atolye"
+        ? "Atölye Paketi"
+        : activeTenantInfo?.plan === "profesyonel"
+          ? "Profesyonel Paket"
+          : "14 Günlük Ücretsiz Deneme");
+  const subscriptionEndDate = matchedBiz?.endDate || trialEndDate;
+  const remainingDays =
+    !isDemo && subscriptionEndDate ? calculateRemainingDays(subscriptionEndDate) : null;
+  const isSuspended = !isDemo && Boolean(matchedBiz?.isSuspended);
+  const isExpired =
+    !isDemo && (isSuspended || (remainingDays !== null && remainingDays <= 0));
 
   const [craftModalOpen, setCraftModalOpen] = useState(false);
   const [craftSearch, setCraftSearch] = useState("");
@@ -519,18 +548,23 @@ export function ApplicationShell({
     };
   }, [router, currentUser.isTechnician]);
 
-  const businessName =
-    activeBranchProfile?.businessName ||
-    activeTenantInfo?.organizationName ||
-    operations.settings.business;
-  const userName =
-    activeTenantInfo?.displayName && activeTenantInfo.displayName !== "Ahmet Yılmaz"
+  const businessName = isDemo
+    ? activeBranchProfile?.businessName ||
+      activeTenantInfo?.organizationName ||
+      operations.settings.business
+    : activeTenantInfo?.organizationName ||
+      operations.settings.business ||
+      "İşletmem";
+  const userName = isDemo
+    ? activeTenantInfo?.displayName && activeTenantInfo.displayName !== "Ahmet Yılmaz"
       ? activeTenantInfo.displayName
-      : activeBranchProfile?.craftsmanTitle || CURRENT_USER.name;
-  const userRole =
-    activeTenantInfo?.role === "Atölye Ustası"
+      : activeBranchProfile?.craftsmanTitle || CURRENT_USER.name
+    : activeTenantInfo?.displayName || CURRENT_USER.name;
+  const userRole = isDemo
+    ? activeTenantInfo?.role === "Atölye Ustası"
       ? `${activeBranchProfile?.name || "Atölye"} Ustası`
-      : activeTenantInfo?.role || `${activeBranchProfile?.name || "Servis"} Sahibi`;
+      : activeTenantInfo?.role || `${activeBranchProfile?.name || "Servis"} Sahibi`
+    : activeTenantInfo?.role || "İşletme Sahibi";
   const userInitials =
     userName
       .split(" ")
@@ -785,85 +819,87 @@ export function ApplicationShell({
             <div>
               <QuickActions />
             </div>
-            {/* 23 Usta Branşı Hızlı Değiştirici */}
-            <div data-tour="craft-branch-switcher">
-              <Dialog open={craftModalOpen} onOpenChange={setCraftModalOpen}>
-                <DialogTrigger asChild>
-                  <button
-                    type="button"
-                    className="app-craft-switcher-pill"
-                    title="Usta Branşını Değiştir (23 Branş)"
-                    aria-label="Usta Branşını Değiştir"
-                  >
-                    <span className="app-craft-switcher-dot" />
-                    <span className="app-craft-switcher-name">{activeBranchProfile.name}</span>
-                    <ChevronDown size={13} aria-hidden="true" />
-                  </button>
-                </DialogTrigger>
-                <DialogContent className="app-demo-dialog app-craft-switcher-modal">
-                  <div className="app-craft-modal-head">
-                    <DialogTitle className="app-dialog-title">
-                      SanayiPro Usta Branşı Seçin (23 Branş)
-                    </DialogTitle>
-                    <DialogDescription className="app-dialog-description">
-                      Panelin iş emirleri, hızlı şablonları ve stokları seçtiğiniz uzmanlık alanına göre dinamik olarak uyarlanır.
-                    </DialogDescription>
-                  </div>
+            {/* 23 Usta Branşı Hızlı Değiştirici (Yalnızca Demo Modunda) */}
+            {isDemo && activeBranchProfile && (
+              <div data-tour="craft-branch-switcher">
+                <Dialog open={craftModalOpen} onOpenChange={setCraftModalOpen}>
+                  <DialogTrigger asChild>
+                    <button
+                      type="button"
+                      className="app-craft-switcher-pill"
+                      title="Usta Branşını Değiştir (23 Branş)"
+                      aria-label="Usta Branşını Değiştir"
+                    >
+                      <span className="app-craft-switcher-dot" />
+                      <span className="app-craft-switcher-name">{activeBranchProfile.name}</span>
+                      <ChevronDown size={13} aria-hidden="true" />
+                    </button>
+                  </DialogTrigger>
+                  <DialogContent className="app-demo-dialog app-craft-switcher-modal">
+                    <div className="app-craft-modal-head">
+                      <DialogTitle className="app-dialog-title">
+                        SanayiPro Usta Branşı Seçin (23 Branş)
+                      </DialogTitle>
+                      <DialogDescription className="app-dialog-description">
+                        Panelin iş emirleri, hızlı şablonları ve stokları seçtiğiniz uzmanlık alanına göre dinamik olarak uyarlanır.
+                      </DialogDescription>
+                    </div>
 
-                  <div className="app-craft-modal-search">
-                    <Search size={15} className="app-craft-search-icon" aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={craftSearch}
-                      onChange={(e) => setCraftSearch(e.target.value)}
-                      placeholder="Branş ara (örn: Motor, Şanzıman, Lastik, Boya, Elektrik...)"
-                      className="app-craft-search-input"
-                    />
-                  </div>
+                    <div className="app-craft-modal-search">
+                      <Search size={15} className="app-craft-search-icon" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={craftSearch}
+                        onChange={(e) => setCraftSearch(e.target.value)}
+                        placeholder="Branş ara (örn: Motor, Şanzıman, Lastik, Boya, Elektrik...)"
+                        className="app-craft-search-input"
+                      />
+                    </div>
 
-                  <div className="app-craft-modal-grid">
-                    {CRAFTSMAN_BRANCHES.filter((b) => {
-                      const q = craftSearch.trim().toLowerCase();
-                      return (
-                        !q ||
-                        b.name.toLowerCase().includes(q) ||
-                        b.craftsmanTitle.toLowerCase().includes(q) ||
-                        b.category.toLowerCase().includes(q) ||
-                        b.businessName.toLowerCase().includes(q)
-                      );
-                    }).map((b) => {
-                      const isCurrent = activeBranchProfile.id === b.id;
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          disabled={switchingBranchId !== null}
-                          className={`app-craft-modal-card ${isCurrent ? "is-active" : ""}`}
-                          onClick={async () => {
-                            setSwitchingBranchId(b.id);
-                            await switchBranch(b.id);
-                          }}
-                        >
-                          <div className="app-craft-card-top">
-                            <span className="app-craft-card-badge">{b.category}</span>
-                            {isCurrent && <span className="app-craft-card-active-mark">Aktif Branş</span>}
-                          </div>
-                          <strong className="app-craft-card-name">{b.name}</strong>
-                          <span className="app-craft-card-title">{b.craftsmanTitle}</span>
-                          <span className="app-craft-card-biz">{b.businessName}</span>
-                          {switchingBranchId === b.id && (
-                            <div className="app-craft-card-loading">
-                              <Loader2 size={13} className="animate-spin" />
-                              <span>Yükleniyor…</span>
+                    <div className="app-craft-modal-grid">
+                      {CRAFTSMAN_BRANCHES.filter((b) => {
+                        const q = craftSearch.trim().toLowerCase();
+                        return (
+                          !q ||
+                          b.name.toLowerCase().includes(q) ||
+                          b.craftsmanTitle.toLowerCase().includes(q) ||
+                          b.category.toLowerCase().includes(q) ||
+                          b.businessName.toLowerCase().includes(q)
+                        );
+                      }).map((b) => {
+                        const isCurrent = activeBranchProfile.id === b.id;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            disabled={switchingBranchId !== null}
+                            className={`app-craft-modal-card ${isCurrent ? "is-active" : ""}`}
+                            onClick={async () => {
+                              setSwitchingBranchId(b.id);
+                              await switchBranch(b.id);
+                            }}
+                          >
+                            <div className="app-craft-card-top">
+                              <span className="app-craft-card-badge">{b.category}</span>
+                              {isCurrent && <span className="app-craft-card-active-mark">Aktif Branş</span>}
                             </div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </DialogContent>
-              </Dialog>
-            </div>
+                            <strong className="app-craft-card-name">{b.name}</strong>
+                            <span className="app-craft-card-title">{b.craftsmanTitle}</span>
+                            <span className="app-craft-card-biz">{b.businessName}</span>
+                            {switchingBranchId === b.id && (
+                              <div className="app-craft-card-loading">
+                                <Loader2 size={13} className="animate-spin" />
+                                <span>Yükleniyor…</span>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            )}
             <label className="app-branch-selector" data-tour="branch-selector">
               <span className="sr-only">Çalışılan şube</span>
               <select
@@ -876,9 +912,22 @@ export function ApplicationShell({
                   )
                 }
               >
-                {branches.map((branch) => (
+                {(isDemo
+                  ? branches
+                  : [
+                      {
+                        id: "dortyol" as const,
+                        name:
+                          activeTenantInfo?.branchName ||
+                          operations.settings.dortyol ||
+                          "Merkez Şube",
+                      },
+                    ]
+                ).map((branch) => (
                   <option key={branch.id} value={branch.id}>
-                    {operations.settings[branch.id] || branch.name}
+                    {isDemo
+                      ? operations.settings[branch.id] || branch.name
+                      : branch.name}
                   </option>
                 ))}
               </select>
@@ -1023,14 +1072,45 @@ export function ApplicationShell({
 
                   {/* Abonelik & Paket Bilgisi */}
                   <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 14px", margin: "10px 0" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong style={{ fontSize: 13, color: "#6b21a8" }}>{currentBiz?.packageName || "Pro Paket"}</strong>
-                      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 4, background: remainingDays <= 7 ? "#fef3c7" : "#dcfce7", color: remainingDays <= 7 ? "#b45309" : "#15803d" }}>
-                        {isSuspended ? "Askıda" : remainingDays <= 0 ? "Süresi Doldu" : `${remainingDays} gün kaldı`}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 13, color: "#6b21a8" }}>
+                        {isDemo ? "Demo Çalışma Alanı" : planTitle}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: 4,
+                          background: isDemo
+                            ? "#eff6ff"
+                            : remainingDays !== null && remainingDays <= 7
+                              ? "#fef3c7"
+                              : "#dcfce7",
+                          color: isDemo
+                            ? "#1d4ed8"
+                            : remainingDays !== null && remainingDays <= 7
+                              ? "#b45309"
+                              : "#15803d",
+                        }}
+                      >
+                        {isDemo
+                          ? "Demo Önizleme"
+                          : isSuspended
+                            ? "Askıda"
+                            : remainingDays === null
+                              ? "Aktif"
+                              : remainingDays <= 0
+                                ? "Süresi Doldu"
+                                : `${remainingDays} gün kaldı`}
                       </span>
                     </div>
                     <small style={{ fontSize: 11, color: "#64748b", display: "block", marginTop: 2 }}>
-                      {currentBiz?.endDate || "01 Kasım 2026"} tarihinde sona eriyor
+                      {isDemo
+                        ? "İzole demo verileri ile önizleme yapıyorsunuz."
+                        : subscriptionEndDate
+                          ? `${subscriptionEndDate} tarihinde sona eriyor`
+                          : "Yetkili işletme çalışma alanı"}
                     </small>
                   </div>
 
@@ -1042,13 +1122,15 @@ export function ApplicationShell({
                         </Link>
                       </Button>
                     </DialogClose>
-                    <DialogClose asChild>
-                      <Button asChild className="w-full justify-start gap-2">
-                        <Link href="/app/settings">Abonelik & Ayarları Aç</Link>
-                      </Button>
-                    </DialogClose>
+                    {!currentUser.isTechnician && (
+                      <DialogClose asChild>
+                        <Button asChild className="w-full justify-start gap-2">
+                          <Link href="/app/settings">Abonelik & Ayarları Aç</Link>
+                        </Button>
+                      </DialogClose>
+                    )}
                   </div>
-                  <form action={signOutAction} className="w-full mt-2">
+                  <form method="post" action={`${basePath}/api/auth/logout/`} className="w-full mt-2">
                     <Button type="submit" variant="ghost" className="w-full">
                       <LogOut aria-hidden="true" /> Çıkış Yap
                     </Button>
@@ -1059,8 +1141,8 @@ export function ApplicationShell({
           </div>
         </header>
 
-        {/* Paket Bitiş Uyarı Şeridi (<= 7 Gün - Yalnızca Yönetici) */}
-        {!currentUser.isTechnician && remainingDays <= 7 && !isExpired && (
+        {/* Paket Bitiş Uyarı Şeridi (<= 7 Gün - Yalnızca Yönetici & Gerçek İşletme) */}
+        {!isDemo && !currentUser.isTechnician && remainingDays !== null && remainingDays <= 7 && !isExpired && (
           <div
             style={{
               background: "#fffbeb",
@@ -1075,7 +1157,7 @@ export function ApplicationShell({
             role="alert"
           >
             <span>
-              SanayiPro paketinizin bitmesine <strong>{remainingDays} gün</strong> kaldı ({currentBiz?.endDate}).
+              SanayiPro paketinizin bitmesine <strong>{remainingDays} gün</strong> kaldı ({subscriptionEndDate}).
             </span>
             <Link
               href="/app/settings"
@@ -1100,7 +1182,7 @@ export function ApplicationShell({
               </div>
               <h2>Paket Süreniz Sona Erdi</h2>
               <p>
-                <strong>{currentBiz?.name || "İşletmenizin"}</strong> SanayiPro paket kullanım süresi tamamlanmıştır.
+                <strong>{businessName}</strong> SanayiPro paket kullanım süresi tamamlanmıştır.
                 <br /><br />
                 <strong>Kayıtlarınız ve verileriniz güvendedir (silinmez).</strong>
                 <br />
@@ -1112,7 +1194,7 @@ export function ApplicationShell({
                     Destek ile İletişime Geç (WhatsApp)
                   </a>
                 </Button>
-                <form action={signOutAction}>
+                <form method="post" action={`${basePath}/api/auth/logout/`}>
                   <Button type="submit" variant="ghost" style={{ width: "100%", color: "#64748b" }}>
                     Çıkış Yap
                   </Button>

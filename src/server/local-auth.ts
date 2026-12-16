@@ -5,7 +5,7 @@ import "server-only";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { backendConfigured, checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
+import { checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
 import { getBranchProfile } from "@/lib/branch-profiles";
 
 export const LOCAL_SESSION_COOKIE = "sanayipro-session";
@@ -31,6 +31,8 @@ type Stored = {
   branchId?: string;
   userId?: string;
   role?: string;
+  plan?: string;
+  createdAt?: string;
 };
 
 const demoAccounts: Record<string, { name: string; role: string }> = {
@@ -99,6 +101,9 @@ async function startSession(session: {
   branchId: string;
   userId: string;
   isDemoSession?: boolean;
+  branchSlug?: string;
+  plan?: string;
+  createdAt?: string;
 }) {
   const store = await cookies();
   const options = { ...base, maxAge: 60 * 60 * 24 * 7 };
@@ -112,7 +117,12 @@ async function startSession(session: {
   );
   store.set(
     LOCAL_SESSION_COOKIE,
-    signPayload(JSON.stringify({ ...session, createdAt: new Date().toISOString() })),
+    signPayload(
+      JSON.stringify({
+        ...session,
+        createdAt: session.createdAt || new Date().toISOString(),
+      }),
+    ),
     options,
   );
 }
@@ -137,7 +147,9 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
       organizationId: registered.orgId ?? uuid(1),
       branchId: registered.branchId ?? uuid(11),
       userId: registered.userId ?? uuid(101),
-      isDemoSession: !backendConfigured(),
+      isDemoSession: false,
+      plan: registered.plan,
+      createdAt: registered.createdAt,
     });
     const target = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/app";
     redirect(target);
@@ -152,6 +164,11 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
   if (password.length < 4) return FAILURE;
 
   const isSuperAdmin = email === "superadmin@sanayipro.com" || demo?.role === "Süper Admin";
+  const resolvedSlug = isBranchDemoEmail
+    ? email.replace("demo.", "").split("@")[0]
+    : isSuperAdmin
+      ? undefined
+      : "motor-mekanik";
   await startSession({
     email,
     displayName: demo?.name ?? "Demo Ustası",
@@ -161,7 +178,8 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
     organizationId: uuid(isSuperAdmin ? 0 : 1),
     branchId: uuid(isSuperAdmin ? 0 : 11),
     userId: uuid(isSuperAdmin ? 0 : 101),
-    isDemoSession: isBranchDemoEmail || email === "demo@sanayipro.com" || (!isSuperAdmin && !backendConfigured()),
+    isDemoSession: !isSuperAdmin,
+    branchSlug: resolvedSlug,
   });
   if (isSuperAdmin) {
     const target =
@@ -187,6 +205,7 @@ export async function localSignUp(input: {
   password: string;
   organizationName: string;
   branchName: string;
+  plan?: string;
 }) {
   if (!localAuthEnabled())
     return { error: "Kayıt şu anda tamamlanamıyor. Lütfen daha sonra tekrar deneyin." };
@@ -202,6 +221,7 @@ export async function localSignUp(input: {
   const orgId = uuid(random());
   const branchId = uuid(random());
   const userId = uuid(random());
+  const createdAt = new Date().toISOString();
   users[input.email] = {
     name: input.fullName,
     hash: hashPassword(input.password),
@@ -211,6 +231,8 @@ export async function localSignUp(input: {
     branchId,
     userId,
     role: "İşletme Sahibi",
+    plan: input.plan,
+    createdAt,
   };
   (await cookies()).set(USERS_COOKIE, signPayload(JSON.stringify(users)), {
     ...base,
@@ -225,7 +247,9 @@ export async function localSignUp(input: {
     organizationId: orgId,
     branchId,
     userId,
-    isDemoSession: !backendConfigured(),
+    isDemoSession: false,
+    plan: input.plan,
+    createdAt,
   });
   redirect("/app");
 }
@@ -250,6 +274,7 @@ export async function startDemoSession(branchId: string = "motor-mekanik") {
     branchId: uuid(demoBranchNum),
     userId: uuid(demoUserNum),
     isDemoSession: true,
+    branchSlug: profile.id,
   });
 }
 
@@ -279,7 +304,8 @@ export async function startServiceManagerSession() {
     organizationId: uuid(1),
     branchId: uuid(11),
     userId: uuid(101),
-    isDemoSession: !backendConfigured(),
+    isDemoSession: true,
+    branchSlug: "motor-mekanik",
   });
 }
 
@@ -294,7 +320,8 @@ export async function startTechnicianSession() {
     organizationId: uuid(1),
     branchId: uuid(11),
     userId: uuid(102),
-    isDemoSession: !backendConfigured(),
+    isDemoSession: true,
+    branchSlug: "motor-mekanik",
   });
 }
 
@@ -305,13 +332,26 @@ export async function readLocalSession() {
   if (!parsed) return null;
   try {
     const email = String(parsed.email || "");
-    let branchSlug = "motor-mekanik";
-    let isDemo = Boolean(parsed.isDemoSession) || !backendConfigured();
-    if (email.startsWith("demo.") && email.includes("@")) {
+    const isBranchDemoEmail = email.startsWith("demo.") && email.endsWith("@sanayipro.com");
+    const isKnownDemoEmail =
+      isBranchDemoEmail ||
+      email === "demo@sanayipro.com" ||
+      email === "admin@sanayipro.com" ||
+      email === "mehmet.usta@sanayipro.com";
+    const isDemo = Boolean(parsed.isDemoSession) || isKnownDemoEmail;
+    let branchSlug: string | undefined =
+      typeof parsed.branchSlug === "string" && parsed.branchSlug
+        ? parsed.branchSlug
+        : undefined;
+    if (isBranchDemoEmail) {
       branchSlug = email.replace("demo.", "").split("@")[0];
-      isDemo = true;
+    } else if (isDemo && !branchSlug && email !== "superadmin@sanayipro.com") {
+      branchSlug = "motor-mekanik";
     }
-    const profile = isDemo ? getBranchProfile(branchSlug) : null;
+    if (!isDemo) {
+      branchSlug = undefined;
+    }
+    const profile = isDemo && branchSlug ? getBranchProfile(branchSlug) : null;
     const defaultOrgId = profile ? uuid(9000 + profile.order) : uuid(1);
     const defaultBranchId = profile ? uuid(9100 + profile.order) : uuid(11);
     return {
@@ -323,6 +363,8 @@ export async function readLocalSession() {
       role: String(parsed.role || "İşletme Sahibi"),
       branchSlug,
       isDemo,
+      createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : undefined,
+      plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
     };
   } catch {
     return null;

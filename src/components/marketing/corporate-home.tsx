@@ -230,6 +230,7 @@ export function CorporateHome() {
             SECTION 1: KLASİK SERVİS KAOSU vs. SANAYİPRO (Rhythm 2: Crisp Light / Pearl)
             ========================================================================= */}
         <section className="sp-section sp-contrast-light" id="neden-sanayipro">
+          <div id="ozellikler" style={{ position: "relative", top: "-80px", visibility: "hidden" }} />
           <div className="sp-container">
             <div className="sp-section-header-centered">
               <span className="sp-sub-badge">DAĞINIKLIĞA SON VERİN</span>

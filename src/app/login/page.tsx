@@ -5,7 +5,7 @@ import { Brand } from "@/components/marketing/brand";
 import { LoginForm } from "@/components/auth/login-form";
 import { LoginErrorBoundary } from "@/components/auth/login-error-boundary";
 import { LoginStaticFallback } from "@/components/auth/login-fallback";
-import { backendConfigured } from "@/server/security";
+import { backendConfigured, localAuthEnabled } from "@/server/security";
 import {
   ClipboardCheck,
   Boxes,
@@ -35,6 +35,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const redirectTo = resolved?.redirect;
   const isExpired = resolved?.expired === "1";
   const configured = backendConfigured();
+  const demoEnabled = localAuthEnabled();
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
   return (
@@ -172,14 +173,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 </div>
               ) : redirectTo ? (
                 <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 12px", fontSize: "12px", color: "#1e40af", marginTop: "10px", display: "flex", alignItems: "center", gap: 8 }}>
-                  <span>🔒 Güvenli servis alanına erişmek için lütfen giriş yapın veya hızlı profil seçin.</span>
+                  <span>
+                    {demoEnabled
+                      ? "🔒 Güvenli servis alanına erişmek için lütfen giriş yapın veya aşağıdaki demo seçeneklerini kullanın."
+                      : "🔒 Güvenli servis alanına erişmek için lütfen hesabınızla giriş yapın."}
+                  </span>
                 </div>
               ) : null}
             </div>
 
             <LoginErrorBoundary redirectTo={redirectTo}>
               <Suspense fallback={<LoginStaticFallback redirectTo={redirectTo} />}>
-                <LoginForm configured={configured} redirectTo={redirectTo} />
+                <LoginForm configured={configured} demoEnabled={demoEnabled} redirectTo={redirectTo} />
               </Suspense>
             </LoginErrorBoundary>
           </div>

@@ -220,14 +220,44 @@ export function OperationsProvider({
   branchSlug,
   operationsKey,
   initialServerOperations,
+  isDemoMode = true,
+  organizationName,
+  branchName,
 }: {
   children: ReactNode;
   branchSlug?: string;
   operationsKey?: string;
   initialServerOperations?: Operations | null;
+  isDemoMode?: boolean;
+  organizationName?: string;
+  branchName?: string;
 }) {
   const initialData = useMemo(() => {
     if (initialServerOperations) return initialServerOperations;
+    if (!isDemoMode) {
+      return {
+        employees: [],
+        suppliers: [],
+        parts: [],
+        movements: [],
+        expenses: [],
+        settings: {
+          business: organizationName || "İşletmem",
+          phone: "",
+          address: "",
+          dortyol: branchName || "Merkez Şube",
+          iskenderun: "",
+          currency: "TRY",
+          minimum: "3",
+          fuel: "25",
+          notifications: "Açık",
+          workflow: "Onay gerekli",
+          userRole: "İşletme Sahibi",
+          checklist: "Zorunlu",
+          vat: "20",
+        },
+      };
+    }
     if (!branchSlug) return initial;
     const profile = getBranchProfile(branchSlug);
     const bData = getBranchInitialData(branchSlug);
@@ -286,7 +316,7 @@ export function OperationsProvider({
         tradeId: profile.id,
       },
     };
-  }, [branchSlug, initialServerOperations]);
+  }, [branchSlug, initialServerOperations, isDemoMode, organizationName, branchName]);
 
   const storageKey =
     operationsKey || (branchSlug ? `demo:${branchSlug}:operations` : "operations");

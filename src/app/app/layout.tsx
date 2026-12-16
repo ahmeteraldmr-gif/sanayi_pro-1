@@ -37,11 +37,13 @@ export default async function AppLayout({
     role?: string;
     branchSlug?: string;
     isDemo?: boolean;
+    createdAt?: string;
+    plan?: string;
   } | null = null;
   let initialServerData: ServerWorkspaceSnapshot | null = null;
   const serverBackendReady = backendConfigured();
 
-  // 1. Check for active local demo / usta session first
+  // 1. Check for active local session first
   const localSession = await readLocalSession();
   if (localSession) {
     activeTenantInfo = localSession;
@@ -49,7 +51,8 @@ export default async function AppLayout({
     // 2. Fall back to verified Supabase tenant session
     try {
       const tenant = await getTenantContext();
-      const meta = (await getVerifiedUser()).user_metadata as
+      const verifiedUser = await getVerifiedUser();
+      const meta = verifiedUser.user_metadata as
         | Record<string, unknown>
         | undefined;
       activeTenantInfo = {
@@ -60,8 +63,10 @@ export default async function AppLayout({
         displayName:
           typeof meta?.display_name === "string" ? meta.display_name : undefined,
         role: tenant.roleName || "İşletme Sahibi",
-        branchSlug: "motor-mekanik",
+        branchSlug: undefined,
         isDemo: false,
+        createdAt: verifiedUser.created_at,
+        plan: typeof meta?.selected_plan === "string" ? meta.selected_plan : undefined,
       };
       initialServerData = await loadTenantWorkspaceSnapshot();
     } catch {

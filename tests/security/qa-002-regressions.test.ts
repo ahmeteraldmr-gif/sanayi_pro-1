@@ -1,0 +1,260 @@
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { CRAFTSMAN_BRANCHES } from "../../src/lib/branch-profiles";
+import {
+  calculateBusinessStatus,
+  calculateRemainingDays,
+} from "../../src/lib/super-admin-data";
+import {
+  provisionOwner,
+  type SqlClient,
+} from "../../src/server/onboarding-core";
+import {
+  addWorkOrderLabor,
+  addWorkOrderNote,
+  createCustomer,
+  createVehicle,
+  createWorkOrder,
+  type OperationalActor,
+  type OperationalSqlClient,
+} from "../../src/server/operations-core";
+
+const id = (value: number) =>
+  `00000000-0000-0000-0000-${String(value).padStart(12, "0")}`;
+
+function txAsOperationalClient(tx: Transaction): OperationalSqlClient {
+  return {
+    async query<R = Record<string, unknown>>(text: string, values: unknown[] = []) {
+      const res = await tx.query<R>(text, values);
+      return { rows: res.rows };
+    },
+  };
+}
+
+describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", { concurrency: false }, () => {
+  test("CRAFTSMAN_BRANCHES category counts match actual definitions (9 / 5 / 6 / 3 = 23)", () => {
+    assert.equal(CRAFTSMAN_BRANCHES.length, 23);
+    const counts = CRAFTSMAN_BRANCHES.reduce<Record<string, number>>((acc, b) => {
+      acc[b.category] = (acc[b.category] ?? 0) + 1;
+      return acc;
+    }, {});
+    assert.equal(counts["Mekanik & Güç Aktarma"], 9);
+    assert.equal(counts["Elektrik & Elektronik"], 5);
+    assert.equal(counts["Gövde, Boya & Cam"], 6);
+    assert.equal(counts["Donanım, Lastik & Bakım"], 3);
+  });
+
+  test("calculateRemainingDays & calculateBusinessStatus use real current date instead of frozen 2026-10-27", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const plus14 = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+    const minus2 = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+
+    const rem = calculateRemainingDays(plus14, today);
+    assert.equal(rem, 14);
+    assert.equal(calculateRemainingDays(plus14), 14);
+    assert.equal(calculateBusinessStatus(plus14, false), "ACTIVE");
+    assert.equal(calculateBusinessStatus(minus2, false), "EXPIRED");
+  });
+
+  describe("Embedded PGlite — Transactional Bundle, Photos, Idempotency & Null Intakes", () => {
+    let db: PGlite;
+    const ownerUserId = id(901);
+    let orgId = "";
+    let branchId = "";
+    let customerId = "";
+    let vehicleId = "";
+
+    async function asRuntime<T>(
+      work: (client: OperationalSqlClient, actor: OperationalActor, tx: Transaction) => Promise<T>,
+    ): Promise<T> {
+      return db.transaction(async (tx) => {
+        await tx.exec("SET LOCAL ROLE sanayipro_runtime");
+        await tx.query(
+          "SELECT set_config('request.jwt.claims',$1,true), set_config('app.organization_id',$2,true), set_config('app.branch_id',$3,true)",
+          [JSON.stringify({ sub: ownerUserId, role: "authenticated" }), orgId, branchId],
+        );
+        return work(
+          txAsOperationalClient(tx),
+          {
+            userId: ownerUserId,
+            organizationId: orgId,
+            branchId,
+            actorName: "Aykut QA Owner",
+            actorRole: "OWNER",
+          },
+          tx,
+        );
+      });
+    }
+
+    before(async () => {
+      db = await PGlite.create();
+      await db.exec(`
+        CREATE SCHEMA auth;
+        CREATE TABLE auth.users(id uuid PRIMARY KEY);
+        CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+          SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb ->> 'sub')::uuid
+        $$;
+        CREATE ROLE anon NOLOGIN;
+        CREATE ROLE authenticated NOLOGIN;
+        CREATE ROLE service_role NOLOGIN;
+      `);
+      await db.query("INSERT INTO auth.users(id) VALUES ($1)", [ownerUserId]);
+      await db.exec(await readFile("prisma/bootstrap.sql", "utf8"));
+      await db.exec("SET ROLE sanayipro_migrator");
+      for (const migration of [
+        "202610220001_tenant_foundation",
+        "202610260001_onboarding_provisioning",
+        "202611020001_operational_schema",
+      ]) {
+        await db.exec(
+          await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8"),
+        );
+      }
+      await db.exec("RESET ROLE");
+
+      await db.exec("SET ROLE sanayipro_onboarding");
+      try {
+        const sql: SqlClient = {
+          query: async <R = Record<string, unknown>>(text: string, values: unknown[] = []) => {
+            const res = await db.query<R>(text, values);
+            return { rows: res.rows };
+          },
+        };
+        const provisioned = await provisionOwner(sql, {
+          userId: ownerUserId,
+          displayName: "Aykut QA",
+          organizationName: "Aykut Test Atölyesi (QA)",
+          branchName: "Aykut Test Merkez",
+        });
+        orgId = provisioned.organizationId;
+        branchId = provisioned.branchId;
+      } finally {
+        await db.exec("RESET ROLE");
+      }
+
+      await asRuntime(async (client, actor) => {
+        const cust = await createCustomer(client, actor, {
+          fullName: "QA Müşteri",
+          phone: "0532 555 01 99",
+          email: "",
+        });
+        customerId = cust.id;
+        const veh = await createVehicle(client, actor, {
+          customerId,
+          plate: "34 QA 2026",
+          brand: "Ford",
+          model: "Focus",
+          year: 2021,
+          kilometer: null,
+          fuelType: "Benzin",
+        });
+        vehicleId = veh.id;
+      });
+    });
+
+    after(async () => {
+      await db?.close();
+    });
+
+    test("Transactional rollback leaves zero orphan work orders or labor when follow-up note/photo fails", async () => {
+      const candidateOrderId = id(9901);
+      await assert.rejects(
+        () =>
+          asRuntime(async (client, actor) => {
+            await createWorkOrder(client, actor, {
+              id: candidateOrderId,
+              customerId,
+              vehicleId,
+              complaint: "Atomiklik testi şikayeti",
+              intakeKilometer: null,
+              fuelLevel: null,
+            });
+            await addWorkOrderLabor(client, actor, {
+              workOrderId: candidateOrderId,
+              name: "Periyodik Kontrol",
+              hourlyRate: 0,
+            });
+            // Empty note throws VALIDATION -> entire DB transaction rolls back!
+            await addWorkOrderNote(client, actor, {
+              workOrderId: candidateOrderId,
+              content: "   ",
+            });
+          }),
+        /Not içeriği boş olamaz/,
+      );
+
+      await db.exec("SET ROLE sanayipro_migrator");
+      try {
+        const orders = await db.query<{ c: number }>(
+          "SELECT count(*)::int AS c FROM sanayipro.work_orders WHERE id = $1",
+          [candidateOrderId],
+        );
+        const labor = await db.query<{ c: number }>(
+          "SELECT count(*)::int AS c FROM sanayipro.work_order_labor_items WHERE work_order_id = $1",
+          [candidateOrderId],
+        );
+        assert.equal(orders.rows[0].c, 0);
+        assert.equal(labor.rows[0].c, 0);
+      } finally {
+        await db.exec("RESET ROLE");
+      }
+    });
+
+    test("Nullable kilometer & fuel persist as SQL NULL and intake photos persist in intake_checklist_json", async () => {
+      const orderId = id(9902);
+      const samplePhoto = {
+        area: "Ön",
+        name: "on-tampon.png",
+        dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      };
+
+      await asRuntime(async (client, actor) => {
+        await createWorkOrder(client, actor, {
+          id: orderId,
+          customerId,
+          vehicleId,
+          complaint: "Ölçülmemiş km & yakıt + fotoğraf testi",
+          intakeKilometer: null,
+          fuelLevel: null,
+          intakeChecklistJson: {
+            checklist: {},
+            damage: "",
+            keyCount: 1,
+            leftItems: "",
+            photos: [samplePhoto],
+          },
+        });
+        await addWorkOrderLabor(client, actor, {
+          workOrderId: orderId,
+          name: "Görsel Kontrol",
+          hourlyRate: 0,
+        });
+        await addWorkOrderNote(client, actor, {
+          workOrderId: orderId,
+          content: "Kabul fotoğrafı eklendi",
+        });
+      });
+
+      await db.exec("SET ROLE sanayipro_migrator");
+      try {
+        const res = await db.query<{
+          intake_kilometer: number | null;
+          fuel_level: number | null;
+          intake_checklist_json: { photos?: Array<{ area: string; dataUrl: string }> };
+        }>(
+          "SELECT intake_kilometer, fuel_level, intake_checklist_json FROM sanayipro.work_orders WHERE id = $1",
+          [orderId],
+        );
+        assert.equal(res.rows[0].intake_kilometer, null);
+        assert.equal(res.rows[0].fuel_level, null);
+        assert.equal(res.rows[0].intake_checklist_json.photos?.length, 1);
+        assert.equal(res.rows[0].intake_checklist_json.photos?.[0]?.area, "Ön");
+      } finally {
+        await db.exec("RESET ROLE");
+      }
+    });
+  });
+});

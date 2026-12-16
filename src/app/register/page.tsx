@@ -22,7 +22,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ plan?: string }>;
+}) {
+  const resolved = searchParams ? await searchParams : {};
+  const rawPlan = (resolved?.plan ?? "").trim().toLowerCase();
+  const initialPlan =
+    rawPlan === "baslangic" || rawPlan === "atolye" || rawPlan === "profesyonel"
+      ? rawPlan
+      : "";
   return (
     <main className="login-page-container register-page-container">
       {/* ====================================================================
@@ -126,7 +136,7 @@ export default function RegisterPage() {
               </p>
             </div>
 
-            <RegisterForm />
+            <RegisterForm initialPlan={initialPlan} />
           </div>
 
           {/* Alt Güven Unsurları */}

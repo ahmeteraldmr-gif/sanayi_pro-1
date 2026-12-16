@@ -19,6 +19,7 @@ import { completeSignIn } from "@/server/post-auth";
 import {
   backendConfigured,
   isUuid,
+  localAuthEnabled,
   onboardingConfigured,
   sanitizeRedirectUrl,
   TENANT_COOKIE,
@@ -86,15 +87,8 @@ export async function signInAction(
     return { error: LOGIN_ERROR };
   }
 
-  const isDemoUser =
-    email === "superadmin@sanayipro.com" ||
-    email === "admin@sanayipro.com" ||
-    email === "mehmet.usta@sanayipro.com" ||
-    email === "demo@sanayipro.com" ||
-    email.startsWith("demo.");
-
-  // If local auth is used or it's a known demo user, sign in directly via localSignIn
-  if (!backendConfigured() || isDemoUser) return localSignIn(email, password, redirectTo);
+  // When a real backend is not configured, use isolated local preview auth
+  if (!backendConfigured()) return localSignIn(email, password, redirectTo);
 
   let target = "/auth/tenant";
   try {
@@ -124,6 +118,9 @@ export async function signInFormAction(form: FormData): Promise<void> {
 }
 
 export async function startSuperAdminAction(targetOrForm?: string | FormData): Promise<void> {
+  if (!localAuthEnabled()) {
+    await actionRedirect("/login/?error=demo_disabled");
+  }
   const redirectTo = typeof targetOrForm === "string" ? targetOrForm : String(targetOrForm?.get?.("redirectTo") ?? "");
   await startSuperAdminSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/super-admin");
@@ -132,6 +129,9 @@ export async function startSuperAdminAction(targetOrForm?: string | FormData): P
 }
 
 export async function startServiceManagerAction(targetOrForm?: string | FormData): Promise<void> {
+  if (!localAuthEnabled()) {
+    await actionRedirect("/login/?error=demo_disabled");
+  }
   const redirectTo = typeof targetOrForm === "string" ? targetOrForm : String(targetOrForm?.get?.("redirectTo") ?? "");
   await startServiceManagerSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/app");
@@ -140,6 +140,9 @@ export async function startServiceManagerAction(targetOrForm?: string | FormData
 }
 
 export async function startTechnicianAction(targetOrForm?: string | FormData): Promise<void> {
+  if (!localAuthEnabled()) {
+    await actionRedirect("/login/?error=demo_disabled");
+  }
   const redirectTo = typeof targetOrForm === "string" ? targetOrForm : String(targetOrForm?.get?.("redirectTo") ?? "");
   await startTechnicianSession();
   const safe = sanitizeRedirectUrl(redirectTo, "/app");
@@ -148,6 +151,9 @@ export async function startTechnicianAction(targetOrForm?: string | FormData): P
 }
 
 export async function startDemoTrialAction(branchOrForm?: string | FormData, redirectTo?: string): Promise<void> {
+  if (!localAuthEnabled()) {
+    await actionRedirect("/login/?error=demo_disabled");
+  }
   let branchId = "motor-mekanik";
   let target = redirectTo;
   if (typeof branchOrForm === "string") {
@@ -187,6 +193,11 @@ export async function signUpAction(
   const passwordConfirm = String(form.get("passwordConfirm") ?? "");
   const organizationName = String(form.get("organizationName") ?? "").trim();
   const branchName = String(form.get("branchName") ?? "").trim();
+  const rawPlan = String(form.get("selectedPlan") ?? "").trim().toLowerCase();
+  const selectedPlan =
+    rawPlan === "baslangic" || rawPlan === "atolye" || rawPlan === "profesyonel"
+      ? rawPlan
+      : undefined;
 
   if (!fullName) {
     return { error: "Lütfen ad ve soyadınızı girin." };
@@ -211,7 +222,7 @@ export async function signUpAction(
   }
 
   if (!backendConfigured())
-    return localSignUp({ fullName, email, password, organizationName, branchName });
+    return localSignUp({ fullName, email, password, organizationName, branchName, plan: selectedPlan });
 
   // Never create an Auth user we are unable to provision a workspace for.
   if (!onboardingConfigured()) {
@@ -224,6 +235,7 @@ export async function signUpAction(
   try {
     const client = await createAuthClient(true);
     const origin = await requestOrigin();
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
     const { data, error } = await client.auth.signUp({
       email,
       password,
@@ -232,8 +244,9 @@ export async function signUpAction(
           display_name: fullName,
           organization_name: organizationName,
           branch_name: branchName,
+          ...(selectedPlan ? { selected_plan: selectedPlan } : {}),
         },
-        emailRedirectTo: origin ? `${origin}/auth/callback` : undefined,
+        emailRedirectTo: origin ? `${origin}${basePath}/auth/callback/` : undefined,
       },
     });
 
@@ -337,5 +350,58 @@ export async function signOutAction() {
       store.delete(cookie.name);
     }
   }
-  await actionRedirect("/login");
+  await actionRedirect("/login/");
+}
+
+export type PasswordResetState = {
+  ok: boolean;
+  message?: string;
+  error?: string;
+};
+
+export async function requestPasswordResetAction(
+  emailInput: string,
+): Promise<PasswordResetState> {
+  const email = emailInput.trim().toLowerCase();
+  if (!email || !emailPattern.test(email) || email.length > 254) {
+    return {
+      ok: false,
+      error: "Lütfen kayıtlı e-posta adresinizi doğru biçimde girin.",
+    };
+  }
+
+  if (!backendConfigured()) {
+    return {
+      ok: false,
+      error:
+        "Bu kurulumda sunucu e-posta servisi yapılandırılmadığı için şifre sıfırlama bağlantısı gönderilemiyor.",
+    };
+  }
+
+  try {
+    const client = await createAuthClient(true);
+    const origin = await requestOrigin();
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: origin ? `${origin}${basePath}/auth/callback/?next=/login/` : undefined,
+    });
+    if (error) {
+      return {
+        ok: false,
+        error:
+          "Şifre sıfırlama isteği şu anda iletilemedi. Lütfen daha sonra tekrar deneyin.",
+      };
+    }
+    return {
+      ok: true,
+      message:
+        "Eğer bu e-posta adresine kayıtlı bir hesabınız varsa, şifre sıfırlama bağlantısı gönderildi. Lütfen gelen kutunuzu kontrol edin.",
+    };
+  } catch {
+    return {
+      ok: false,
+      error:
+        "Şifre sıfırlama isteği gönderilirken bağlantı hatası oluştu. Lütfen tekrar deneyin.",
+    };
+  }
 }

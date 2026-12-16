@@ -26,7 +26,7 @@ export function CreateRecordForm({
   onCreated: (vehicle: Vehicle) => void;
   onCancel: () => void;
 }) {
-  const { customers, createRecord } = useDemo();
+  const { customers, createRecordAsync } = useDemo();
   const [selectedCustomer, setSelectedCustomer] = useState(customerId);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -109,54 +109,41 @@ export function CreateRecordForm({
     setFieldErrors({});
   };
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-
+    setFieldErrors({});
     const errors: Record<string, string> = {};
 
-    // 1. Müşteri bilgisi kontrolü
-    if (!selectedCustomer) {
-      if (!name.trim() || name.trim().length < 2) {
-        errors.name = "Müşteri adı ve soyadını girin (en az 2 karakter).";
-      }
-
-      const phoneRes = parseAndValidatePhone(phone);
-      if (!phoneRes.valid || !phoneRes.formatted) {
-        errors.phone =
-          phoneRes.error ||
-          "Geçerli bir telefon numarası girin (Örn: 0532 555 01 42).";
-      }
-
-      const emailRes = validateEmail(email);
-      if (!emailRes.valid) {
-        errors.email =
-          emailRes.error ||
-          "Geçerli bir e-posta adresi girin (Örn: ornek@eposta.com).";
-      }
-    }
-
-    // 2. Plaka kontrolü
     const plateRes = parseAndValidatePlate(plate);
-    if (!plateRes.valid || !plateRes.formatted) {
-      errors.plate =
-        plateRes.error ||
-        "Geçerli bir Türkiye plakası girin (Örn: 31 ABC 123, 01 AB 789).";
+    if (!plateRes.valid) {
+      errors.plate = plateRes.error || "Geçerli bir plaka girin.";
     }
-
-    // 3. Yıl kontrolü (opsiyonel)
+    if (!selectedCustomer) {
+      if (name.trim().length < 2) {
+        errors.name = "Müşteri adını ve soyadını girin (en az 2 karakter).";
+      }
+      const phoneRes = parseAndValidatePhone(phone);
+      if (!phoneRes.valid) {
+        errors.phone = phoneRes.error || "Geçerli bir telefon numarası girin.";
+      }
+      if (email.trim()) {
+        const emailRes = validateEmail(email);
+        if (!emailRes.valid) {
+          errors.email = emailRes.error || "Geçerli bir e-posta adresi girin.";
+        }
+      }
+    }
+    if (!brand.trim() || !model.trim()) {
+      if (!brand.trim()) errors.brand = "Araç markasını girin.";
+      if (!model.trim()) errors.model = "Araç modelini girin.";
+    }
     if (year.trim()) {
       const parsedYear = Number(year);
-      if (
-        !Number.isInteger(parsedYear) ||
-        parsedYear < 1950 ||
-        parsedYear > 2027
-      ) {
+      if (!Number.isInteger(parsedYear) || parsedYear < 1950 || parsedYear > 2027) {
         errors.year = "Model yılı 1950–2027 arasında olmalıdır.";
       }
     }
-
-    // 4. Kilometre kontrolü (opsiyonel)
     if (mileage.trim()) {
       const parsedMileage = Number(mileage);
       if (
@@ -176,39 +163,41 @@ export function CreateRecordForm({
     submitting.current = true;
     setIsSubmitting(true);
 
-    const result = createRecord({
-      customerId: selectedCustomer,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      plate: plateRes.formatted || plate.trim(),
-      brand: brand.trim(),
-      model: model.trim(),
-      year: year.trim() ? Number(year) : null,
-      mileage: mileage.trim() ? Number(mileage) : null,
-      fuelType: fuelType || "Dizel",
-    });
+    try {
+      const result = await createRecordAsync({
+        customerId: selectedCustomer,
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        plate: plateRes.formatted || plate.trim(),
+        brand: brand.trim(),
+        model: model.trim(),
+        year: year.trim() ? Number(year) : null,
+        mileage: mileage.trim() ? Number(mileage) : null,
+        fuelType: fuelType || "Dizel",
+      });
 
-    if (result.error) {
+      if (result.error) {
+        if (result.field) {
+          setFieldErrors({ [result.field]: result.error });
+        } else if (result.error.toLowerCase().includes("plaka")) {
+          setFieldErrors({ plate: result.error });
+        } else if (result.error.toLowerCase().includes("telefon")) {
+          setFieldErrors({ phone: result.error });
+        } else if (result.error.toLowerCase().includes("posta")) {
+          setFieldErrors({ email: result.error });
+        } else {
+          setFieldErrors({ general: result.error });
+        }
+        return;
+      }
+
+      if (result.vehicle) {
+        onCreated(result.vehicle);
+      }
+    } finally {
       submitting.current = false;
       setIsSubmitting(false);
-
-      if (result.field) {
-        setFieldErrors({ [result.field]: result.error });
-      } else if (result.error.toLowerCase().includes("plaka")) {
-        setFieldErrors({ plate: result.error });
-      } else if (result.error.toLowerCase().includes("telefon")) {
-        setFieldErrors({ phone: result.error });
-      } else if (result.error.toLowerCase().includes("posta")) {
-        setFieldErrors({ email: result.error });
-      } else {
-        setFieldErrors({ general: result.error });
-      }
-      return;
-    }
-
-    if (result.vehicle) {
-      onCreated(result.vehicle);
     }
   }
 

@@ -193,8 +193,8 @@ export type WorkOrder = {
   stageDuration: string;
   complaint: string;
   diagnosis: string;
-  intakeMileage: number;
-  fuel: number;
+  intakeMileage: number | null;
+  fuel: number | null;
   labor: readonly LaborLine[];
   parts: readonly PartLine[];
   total: number;

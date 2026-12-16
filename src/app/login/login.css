@@ -1549,6 +1549,30 @@
   min-height: 36px;
 }
 
+.login-demo-disclosure {
+  margin-top: 8px;
+}
+
+.login-demo-disclosure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.login-demo-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
 @media (max-width: 360px) {
   .login-form-panel {
     padding: 14px 10px 28px 10px;

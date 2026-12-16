@@ -815,7 +815,7 @@ export function PricingSection() {
         "14 Gün Ücretsiz Deneme",
       ],
       ctaText: "14 Gün Ücretsiz Dene",
-      ctaHref: "/login",
+      ctaHref: "/register?plan=baslangic",
     },
     {
       id: "atolye",
@@ -835,7 +835,7 @@ export function PricingSection() {
         "14 Gün Ücretsiz Deneme",
       ],
       ctaText: "14 Gün Ücretsiz Dene",
-      ctaHref: "/login",
+      ctaHref: "/register?plan=atolye",
     },
     {
       id: "profesyonel",
@@ -855,7 +855,7 @@ export function PricingSection() {
         "14 Gün Ücretsiz Deneme",
       ],
       ctaText: "14 Gün Ücretsiz Dene",
-      ctaHref: "/login",
+      ctaHref: "/register?plan=profesyonel",
     },
   ];
 

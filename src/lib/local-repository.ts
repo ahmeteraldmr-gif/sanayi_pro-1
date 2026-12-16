@@ -39,7 +39,7 @@ export type StorageScope = {
 };
 
 export function getStorageScope(tenantInfo?: TenantStorageInfo | null): StorageScope {
-  const isDemo = tenantInfo?.isDemo !== false;
+  const isDemo = tenantInfo?.isDemo === true;
   if (isDemo) {
     const slug = tenantInfo?.branchSlug || "motor-mekanik";
     return {
