@@ -262,6 +262,68 @@ export function localAuthEnabled(env: Environment = process.env) {
   return true;
 }
 
+export type ConfigCheckStatus = "configured" | "missing" | "invalid";
+
+export function isRealBackendRequired(env: Environment = process.env): boolean {
+  return (
+    env.SANAYIPRO_REQUIRE_BACKEND === "1" ||
+    env.SANAYIPRO_PRODUCTION_DEPLOY === "1" ||
+    process.env.SANAYIPRO_PRODUCTION_DEPLOY === "1" ||
+    env.VERCEL_ENV === "production" ||
+    !localAuthEnabled(env)
+  );
+}
+
+export function getBackendConfigDiagnostics(env: Environment = process.env): {
+  auth: ConfigCheckStatus;
+  runtimeDb: ConfigCheckStatus;
+  onboardingDb: ConfigCheckStatus;
+  backendConfigured: boolean;
+  onboardingConfigured: boolean;
+  realBackendRequired: boolean;
+  localFallbackEnabled: boolean;
+} {
+  let auth: ConfigCheckStatus = "missing";
+  if (env.NEXT_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+    try {
+      getPublicAuthConfig(env);
+      auth = "configured";
+    } catch {
+      auth = "invalid";
+    }
+  }
+
+  let runtimeDb: ConfigCheckStatus = "missing";
+  if (env.DATABASE_URL) {
+    try {
+      getRuntimeDatabaseUrl(env);
+      runtimeDb = "configured";
+    } catch {
+      runtimeDb = "invalid";
+    }
+  }
+
+  let onboardingDb: ConfigCheckStatus = "missing";
+  if (env.ONBOARDING_DATABASE_URL) {
+    try {
+      getOnboardingDatabaseUrl(env);
+      onboardingDb = "configured";
+    } catch {
+      onboardingDb = "invalid";
+    }
+  }
+
+  return {
+    auth,
+    runtimeDb,
+    onboardingDb,
+    backendConfigured: auth === "configured" && runtimeDb === "configured",
+    onboardingConfigured: onboardingDb === "configured",
+    realBackendRequired: isRealBackendRequired(env),
+    localFallbackEnabled: localAuthEnabled(env),
+  };
+}
+
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export function checkRateLimit(

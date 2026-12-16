@@ -15,6 +15,10 @@ import {
   type SqlClient,
 } from "../../src/server/onboarding-core";
 import {
+  getBackendConfigDiagnostics,
+  isRealBackendRequired,
+} from "../../src/server/security";
+import {
   addWorkOrderLabor,
   addWorkOrderNote,
   createCustomer,
@@ -99,6 +103,47 @@ describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", 
       /startServiceManagerAction|startTechnicianAction|startDemoTrialAction|mehmet\.usta@sanayipro\.com|admin@sanayipro\.com/,
     );
     assert.match(authActions, /startSuperAdminAction/);
+  });
+
+  test("QA-005: getBackendConfigDiagnostics and readiness gate fail closed (503) when real backend is required", async () => {
+    const emptyDiag = getBackendConfigDiagnostics({});
+    assert.equal(emptyDiag.auth, "missing");
+    assert.equal(emptyDiag.runtimeDb, "missing");
+    assert.equal(emptyDiag.onboardingDb, "missing");
+    assert.equal(emptyDiag.backendConfigured, false);
+    assert.equal(emptyDiag.realBackendRequired, false);
+
+    const invalidDiag = getBackendConfigDiagnostics({
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_secret_forbidden",
+      DATABASE_URL: "postgresql://postgres:pw@db.example.com/app?schema=sanayipro&sslmode=verify-full",
+      SANAYIPRO_REQUIRE_BACKEND: "1",
+    });
+    assert.equal(invalidDiag.auth, "invalid");
+    assert.equal(invalidDiag.runtimeDb, "invalid");
+    assert.equal(invalidDiag.backendConfigured, false);
+    assert.equal(invalidDiag.realBackendRequired, true);
+    assert.equal(isRealBackendRequired({ SANAYIPRO_PRODUCTION_DEPLOY: "1" }), true);
+
+    const validDiag = getBackendConfigDiagnostics({
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_safe_key",
+      DATABASE_URL: "postgresql://sanayipro_runtime:pw@db.example.com/app?schema=sanayipro&sslmode=verify-full",
+      ONBOARDING_DATABASE_URL: "postgresql://sanayipro_onboarding:pw@db.example.com/app?schema=sanayipro&sslmode=verify-full",
+      SANAYIPRO_PRODUCTION_DEPLOY: "1",
+    });
+    assert.equal(validDiag.auth, "configured");
+    assert.equal(validDiag.runtimeDb, "configured");
+    assert.equal(validDiag.onboardingDb, "configured");
+    assert.equal(validDiag.backendConfigured, true);
+    assert.equal(validDiag.onboardingConfigured, true);
+    assert.equal(validDiag.realBackendRequired, true);
+    assert.equal(validDiag.localFallbackEnabled, false);
+
+    const readyRoute = await readFile("src/app/api/ready/route.ts", "utf8");
+    assert.match(readyRoute, /diag\.realBackendRequired/);
+    assert.match(readyRoute, /status:\s*503/);
+    assert.match(readyRoute, /databasePersistence:\s*false/);
   });
 
   describe("Embedded PGlite — Transactional Bundle, Photos, Idempotency & Null Intakes", () => {

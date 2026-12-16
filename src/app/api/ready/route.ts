@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { probeDatabaseReadiness } from "@/server/database";
 import { getAppReleaseId } from "@/server/release-info";
-import { backendConfigured } from "@/server/security";
+import { getBackendConfigDiagnostics } from "@/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -12,14 +12,44 @@ const NO_STORE_HEADERS = {
 
 export async function GET() {
   const release = getAppReleaseId();
+  const diag = getBackendConfigDiagnostics();
 
-  if (!backendConfigured()) {
+  if (!diag.backendConfigured) {
+    const databaseState =
+      diag.runtimeDb === "invalid" ? "invalid" : "not_configured";
+
+    if (diag.realBackendRequired) {
+      return NextResponse.json(
+        {
+          ok: false,
+          ready: false,
+          mode: "unconfigured",
+          backendRequired: true,
+          databasePersistence: false,
+          checks: {
+            auth: diag.auth,
+            database: databaseState,
+            onboarding: diag.onboardingDb,
+          },
+          release,
+          timestamp: Date.now(),
+        },
+        { status: 503, headers: NO_STORE_HEADERS },
+      );
+    }
+
     return NextResponse.json(
       {
         ok: true,
         ready: true,
         mode: "local",
-        checks: { database: "not_configured" },
+        backendRequired: false,
+        databasePersistence: false,
+        checks: {
+          auth: diag.auth,
+          database: databaseState,
+          onboarding: diag.onboardingDb,
+        },
         release,
         timestamp: Date.now(),
       },
@@ -34,7 +64,13 @@ export async function GET() {
         ok: true,
         ready: true,
         mode: "database",
-        checks: { database: "up" },
+        backendRequired: diag.realBackendRequired,
+        databasePersistence: true,
+        checks: {
+          auth: diag.auth,
+          database: "up",
+          onboarding: diag.onboardingDb,
+        },
         release,
         timestamp: Date.now(),
       },
@@ -46,7 +82,13 @@ export async function GET() {
         ok: false,
         ready: false,
         mode: "database",
-        checks: { database: "down" },
+        backendRequired: diag.realBackendRequired,
+        databasePersistence: false,
+        checks: {
+          auth: diag.auth,
+          database: "down",
+          onboarding: diag.onboardingDb,
+        },
         release,
         timestamp: Date.now(),
       },
