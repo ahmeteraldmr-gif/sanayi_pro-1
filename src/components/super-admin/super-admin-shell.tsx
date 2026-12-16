@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/marketing/brand";
 import { Button } from "@/components/ui/button";
-import { signOutAction } from "@/app/auth/actions";
 import { useSuperAdmin } from "@/lib/super-admin-provider";
 import {
   NewBusinessModal,
@@ -43,6 +42,7 @@ const NAV_ITEMS = [
 
 export function SuperAdminShell({ children }: SuperAdminShellProps) {
   const pathname = usePathname();
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
   const { alerts } = useSuperAdmin();
 
   // Quick Action Modals
@@ -138,7 +138,7 @@ export function SuperAdminShell({ children }: SuperAdminShellProps) {
               <small>Süper Admin</small>
             </div>
           </div>
-          <form action={signOutAction}>
+          <form method="post" action={`${basePath}/api/auth/logout/`}>
             <Button
               type="submit"
               variant="ghost"

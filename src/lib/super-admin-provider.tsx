@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useMemo, useCallback, type ReactNode } from "react";
+import { createSuperAdminBusinessAction } from "@/app/super-admin/actions";
 import {
   PLATFORM_PACKAGES,
   INITIAL_BUSINESSES,
@@ -50,11 +51,13 @@ interface SuperAdminContextType {
     address: string;
     city: string;
     district: string;
+    branchName?: string;
     loginEmail: string;
+    tempPassword: string;
     packageId: string;
     startDate: string;
     days: number;
-  }) => PlatformBusiness;
+  }) => Promise<{ business?: PlatformBusiness; error?: string }>;
   recordPayment: (payment: {
     businessId: string;
     amount: number;
@@ -68,22 +71,32 @@ interface SuperAdminContextType {
 
 const SuperAdminContext = createContext<SuperAdminContextType | null>(null);
 
-export function SuperAdminProvider({ children }: { children: ReactNode }) {
+export function SuperAdminProvider({
+  children,
+  localPersistenceEnabled = false,
+}: {
+  children: ReactNode;
+  localPersistenceEnabled?: boolean;
+}) {
   const [businesses, setBusinesses] = useLocalRepository<PlatformBusiness[]>(
     "super-admin:businesses",
     INITIAL_BUSINESSES,
+    localPersistenceEnabled,
   );
   const [packages] = useLocalRepository<PlatformPackage[]>(
     "super-admin:packages",
     PLATFORM_PACKAGES,
+    localPersistenceEnabled,
   );
   const [extensionLogs, setExtensionLogs] = useLocalRepository<SubscriptionHistoryRecord[]>(
     "super-admin:extension-logs",
     INITIAL_EXTENSION_LOGS,
+    localPersistenceEnabled,
   );
   const [payments, setPayments] = useLocalRepository<PlatformPaymentRecord[]>(
     "super-admin:payments",
     INITIAL_PLATFORM_PAYMENTS,
+    localPersistenceEnabled,
   );
 
   // Stats calculation
@@ -101,8 +114,9 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
       if (status === "EXPIRED") expired++;
       if (b.paymentPending) pendingCollection++;
 
-      // Check if created in current month (2026-10)
-      if (b.createdAt && b.createdAt.startsWith("2026-10")) {
+      // Check if created in current month
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      if (b.createdAt && b.createdAt.startsWith(currentMonth)) {
         newThisMonth++;
       }
     }
@@ -196,7 +210,7 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
 
       // Calculate new end date based on current end date (or today if expired)
       const baseDate = new Date(biz.endDate);
-      const today = new Date("2026-10-27");
+      const today = new Date();
       const effectiveBase = baseDate > today ? baseDate : today;
 
       const newEnd = new Date(effectiveBase);
@@ -264,9 +278,9 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
     [setBusinesses],
   );
 
-  // Create Business
+  // Create Business (server-verified account creation + local platform catalog update)
   const createBusiness = useCallback(
-    (input: {
+    async (input: {
       name: string;
       ownerName: string;
       phone: string;
@@ -274,22 +288,33 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
       address: string;
       city: string;
       district: string;
+      branchName?: string;
       loginEmail: string;
+      tempPassword: string;
       packageId: string;
       startDate: string;
       days: number;
-    }): PlatformBusiness => {
-      const pkg = packages.find((p) => p.id === input.packageId) || packages[1];
-      const start = new Date(input.startDate || "2026-10-27");
-      const end = new Date(start);
-      end.setDate(end.getDate() + input.days);
+    }): Promise<{ business?: PlatformBusiness; error?: string }> => {
+      const serverRes = await createSuperAdminBusinessAction({
+        organizationName: input.name,
+        ownerName: input.ownerName,
+        branchName: input.branchName,
+        loginEmail: input.loginEmail,
+        tempPassword: input.tempPassword,
+        packageId: input.packageId,
+        startDate: input.startDate,
+        days: input.days,
+      });
+      if (!serverRes.ok) {
+        return { error: serverRes.error };
+      }
 
+      const pkg = packages.find((p) => p.id === input.packageId) || packages[1];
       const newId = `biz-${Date.now().toString(36)}`;
-      const newOrgId = `00000000-0000-0000-0000-${String(Math.floor(Math.random() * 900000000000 + 100000000000)).padStart(12, "0")}`;
 
       const newBiz: PlatformBusiness = {
         id: newId,
-        organizationId: newOrgId,
+        organizationId: serverRes.data.organizationId,
         name: input.name,
         ownerName: input.ownerName,
         phone: input.phone,
@@ -299,10 +324,10 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
         district: input.district,
         packageId: pkg.id,
         packageName: pkg.name,
-        startDate: input.startDate || "2026-10-27",
-        endDate: end.toISOString().split("T")[0],
+        startDate: serverRes.data.startDate,
+        endDate: serverRes.data.endDate,
         isSuspended: false,
-        loginEmail: input.loginEmail || input.email,
+        loginEmail: serverRes.data.loginEmail,
         createdAt: new Date().toISOString().split("T")[0],
         paymentPending: false,
       };
@@ -315,15 +340,15 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
         businessId: newId,
         businessName: input.name,
         daysAdded: input.days,
-        previousEndDate: input.startDate,
-        newEndDate: end.toISOString().split("T")[0],
+        previousEndDate: serverRes.data.startDate,
+        newEndDate: serverRes.data.endDate,
         extendedBy: "Platform Süper Admin",
         createdAt: new Date().toISOString(),
         note: `Yeni işletme hesabı açılışı (${input.days} günlük ${pkg.name})`,
       };
       setExtensionLogs((prev) => [initialLog, ...prev]);
 
-      return newBiz;
+      return { business: newBiz };
     },
     [packages, setBusinesses, setExtensionLogs],
   );
@@ -348,7 +373,7 @@ export function SuperAdminProvider({ children }: { children: ReactNode }) {
         packageId: pkg.id,
         packageName: pkg.name,
         amount: input.amount,
-        paymentDate: input.paymentDate || "2026-10-27",
+        paymentDate: input.paymentDate || new Date().toISOString().split("T")[0],
         paymentMethod: input.paymentMethod,
         status: input.status,
         notes: input.notes,

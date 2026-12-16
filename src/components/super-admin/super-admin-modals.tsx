@@ -28,11 +28,15 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
   const [selectedPkg, setSelectedPkg] = useState<string>("pkg-pro");
   const [durationChoice, setDurationChoice] = useState<string>("365");
   const [customDays, setCustomDays] = useState<string>("30");
-  const [startDate, setStartDate] = useState<string>("2026-10-27");
+  const [startDate, setStartDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
+    setError("");
+
     const form = new FormData(e.currentTarget);
     const name = String(form.get("name") || "").trim();
     const ownerName = String(form.get("ownerName") || "").trim();
@@ -42,30 +46,48 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
     const city = String(form.get("city") || "").trim();
     const district = String(form.get("district") || "").trim();
     const loginEmail = String(form.get("loginEmail") || email).trim();
+    const tempPassword = String(form.get("tempPassword") || "");
 
     if (!name || !ownerName || !phone) {
       setError("Lütfen zorunlu alanları (İşletme Adı, Yetkili Adı, Telefon) doldurun.");
       return;
     }
+    if (!loginEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail)) {
+      setError("Geçerli bir yönetici giriş e-postası girin.");
+      return;
+    }
+    if (!tempPassword || tempPassword.length < 8) {
+      setError("Geçici şifre en az 8 karakter olmalıdır.");
+      return;
+    }
 
     const days = durationChoice === "custom" ? Number(customDays) || 30 : Number(durationChoice);
-
-    const created = createBusiness({
-      name,
-      ownerName,
-      phone,
-      email,
-      address,
-      city,
-      district,
-      loginEmail,
-      packageId: selectedPkg,
-      startDate,
-      days,
-    });
-
-    onOpenChange(false);
-    if (onCompleted) onCompleted(created.id);
+    setSubmitting(true);
+    try {
+      const result = await createBusiness({
+        name,
+        ownerName,
+        phone,
+        email,
+        address,
+        city,
+        district,
+        branchName: city ? `${city} Merkez Şube` : "Merkez Şube",
+        loginEmail,
+        tempPassword,
+        packageId: selectedPkg,
+        startDate,
+        days,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      onOpenChange(false);
+      if (onCompleted && result.business) onCompleted(result.business.id);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -119,12 +141,19 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
             <h4 className="sa-form-section-title">2. Yönetici Hesap Bilgileri</h4>
             <div className="sa-form-grid">
               <label className="sa-field-label">
-                Giriş E-postası
-                <input name="loginEmail" type="email" placeholder="admin@servis.com" />
+                Giriş E-postası *
+                <input name="loginEmail" type="email" required placeholder="admin@servis.com" />
               </label>
               <label className="sa-field-label">
-                Geçici Şifre
-                <input name="tempPassword" type="password" defaultValue="sanayipro_2026" />
+                Geçici Şifre *
+                <input
+                  name="tempPassword"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="En az 8 karakterli şifre"
+                />
               </label>
             </div>
           </div>
@@ -206,8 +235,13 @@ export function NewBusinessModal({ open, onOpenChange, onCompleted }: NewBusines
                 Vazgeç
               </Button>
             </DialogClose>
-            <Button type="submit" className="bg-purple-600 hover:bg-purple-700 text-white">
-              <CheckCircle2 size={16} className="mr-1" /> İşletmeyi ve Paketi Kaydet
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="bg-purple-600 hover:bg-purple-700 text-white"
+            >
+              <CheckCircle2 size={16} className="mr-1" />{" "}
+              {submitting ? "Kaydediliyor..." : "İşletmeyi ve Paketi Kaydet"}
             </Button>
           </div>
         </form>
@@ -243,7 +277,7 @@ export function ExtendSubscriptionModal({
   const projectedEnd = (() => {
     if (!currentBiz) return "";
     const base = new Date(currentBiz.endDate);
-    const today = new Date("2026-10-27");
+    const today = new Date();
     const eff = base > today ? base : today;
     const n = new Date(eff);
     n.setDate(n.getDate() + addedDays);

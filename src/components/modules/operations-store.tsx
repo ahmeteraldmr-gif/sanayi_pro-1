@@ -221,6 +221,7 @@ export function OperationsProvider({
   operationsKey,
   initialServerOperations,
   isDemoMode = true,
+  canPersistLocally = true,
   organizationName,
   branchName,
 }: {
@@ -229,6 +230,7 @@ export function OperationsProvider({
   operationsKey?: string;
   initialServerOperations?: Operations | null;
   isDemoMode?: boolean;
+  canPersistLocally?: boolean;
   organizationName?: string;
   branchName?: string;
 }) {
@@ -320,7 +322,11 @@ export function OperationsProvider({
 
   const storageKey =
     operationsKey || (branchSlug ? `demo:${branchSlug}:operations` : "operations");
-  const [data, update] = useLocalRepository(storageKey, initialData);
+  const [data, update] = useLocalRepository(
+    storageKey,
+    initialData,
+    canPersistLocally,
+  );
   const value = useMemo(() => ({ data, update }), [data, update]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

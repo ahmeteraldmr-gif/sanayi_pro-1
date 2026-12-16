@@ -39,6 +39,7 @@ export default async function AppLayout({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionEndDate?: string;
   } | null = null;
   let initialServerData: ServerWorkspaceSnapshot | null = null;
   const serverBackendReady = backendConfigured();
@@ -81,8 +82,12 @@ export default async function AppLayout({
       activeTenantInfo={activeTenantInfo}
       initialServerData={initialServerData}
       serverBackendReady={serverBackendReady && !activeTenantInfo?.isDemo}
+      localWorkspaceEnabled={Boolean(localSession) && !serverBackendReady}
     >
-      <ApplicationShell activeTenantInfo={activeTenantInfo}>
+      <ApplicationShell
+        activeTenantInfo={activeTenantInfo}
+        localWorkspaceEnabled={Boolean(localSession) && !serverBackendReady}
+      >
         {children}
       </ApplicationShell>
     </DemoProvider>

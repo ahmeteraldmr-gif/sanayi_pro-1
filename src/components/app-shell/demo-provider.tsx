@@ -306,6 +306,7 @@ export function DemoProvider({
   activeTenantInfo,
   initialServerData,
   serverBackendReady = false,
+  localWorkspaceEnabled = false,
 }: {
   children: ReactNode;
   activeTenantInfo?: {
@@ -319,11 +320,15 @@ export function DemoProvider({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionEndDate?: string;
   } | null;
   initialServerData?: ServerWorkspaceSnapshot | null;
   serverBackendReady?: boolean;
+  localWorkspaceEnabled?: boolean;
 }) {
   const isDemoMode = activeTenantInfo?.isDemo === true;
+  const canPersistLocally =
+    isDemoMode || (localWorkspaceEnabled && !serverBackendReady);
   const scope = useMemo(
     () => getStorageScope(activeTenantInfo),
     [activeTenantInfo],
@@ -336,6 +341,7 @@ export function DemoProvider({
       operationsKey={scope.operationsKey}
       initialServerOperations={initialServerData?.operations ?? null}
       isDemoMode={isDemoMode}
+      canPersistLocally={canPersistLocally}
       organizationName={activeTenantInfo?.organizationName}
       branchName={activeTenantInfo?.branchName}
     >
@@ -345,6 +351,7 @@ export function DemoProvider({
         scope={scope}
         initialServerData={initialServerData}
         serverBackendReady={serverBackendReady}
+        localWorkspaceEnabled={localWorkspaceEnabled}
       >
         {children}
       </DemoState>
@@ -358,6 +365,7 @@ function DemoState({
   scope,
   initialServerData,
   serverBackendReady = false,
+  localWorkspaceEnabled = false,
 }: {
   children: ReactNode;
   activeTenantInfo?: {
@@ -371,12 +379,16 @@ function DemoState({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionEndDate?: string;
   } | null;
   scope: StorageScope;
   initialServerData?: ServerWorkspaceSnapshot | null;
   serverBackendReady?: boolean;
+  localWorkspaceEnabled?: boolean;
 }) {
   const isDemoMode = activeTenantInfo?.isDemo === true;
+  const canPersistLocally =
+    isDemoMode || (localWorkspaceEnabled && !serverBackendReady);
   const branchSlug = isDemoMode ? (activeTenantInfo?.branchSlug || "motor-mekanik") : undefined;
   const activeBranchProfile = useMemo(
     () => (isDemoMode && branchSlug ? getBranchProfile(branchSlug) : null),
@@ -426,26 +438,31 @@ function DemoState({
     !isDemoMode
       ? (initialServerData?.customers ?? [])
       : (branchInitialData?.customers ?? []),
+    canPersistLocally,
   );
   const [vehicles, setVehicles] = useLocalRepository<readonly Vehicle[]>(
     scope.vehicleKey,
     !isDemoMode
       ? (initialServerData?.vehicles ?? [])
       : (branchInitialData?.vehicles ?? []),
+    canPersistLocally,
   );
   const [orders, setOrders] = useLocalRepository<readonly WorkOrder[]>(
     scope.orderKey,
     !isDemoMode
       ? (initialServerData?.orders ?? [])
       : (branchInitialData?.orders ?? []),
+    canPersistLocally,
   );
   const [branchId, setBranchId] = useLocalRepository<BranchId>(
     scope.branchKey,
     "dortyol",
+    canPersistLocally,
   );
   const [, setRecent] = useLocalRepository<readonly string[]>(
     scope.recentKey,
     EMPTY_RECENT,
+    canPersistLocally,
   );
 
   const initialAppointments = useMemo<DemoContextValue["demoAppointments"]>(() => {
@@ -466,12 +483,13 @@ function DemoState({
 
   const [demoAppointments, setAppointments] = useLocalRepository<
     DemoContextValue["demoAppointments"]
-  >(scope.appointmentKey, initialAppointments);
+  >(scope.appointmentKey, initialAppointments, canPersistLocally);
   const [payments, setPayments] = useLocalRepository<
     DemoContextValue["payments"]
   >(
     scope.paymentKey,
     !isDemoMode && initialServerData ? initialServerData.payments : EMPTY_PAYMENTS,
+    canPersistLocally,
   );
 
   const [faultHistory, setFaultHistory] = useLocalRepository<
@@ -479,6 +497,7 @@ function DemoState({
   >(
     scope.faultHistoryKey,
     !isDemoMode && initialServerData ? initialServerData.faultHistory : [],
+    canPersistLocally,
   );
 
   const announce = useCallback((message: string) => {
@@ -590,7 +609,7 @@ function DemoState({
 
   const updateOrder = useCallback(
     (id: string, update: Partial<WorkOrder>) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İş emri güncellenemedi.",
         );
@@ -626,12 +645,12 @@ function DemoState({
         });
       }
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const createCustomer = useCallback(
     (name: string, phone: string, email?: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Müşteri kaydedilemedi.",
         );
@@ -676,12 +695,12 @@ function DemoState({
       announce("Müşteri kaydedildi.");
       return id;
     },
-    [isDemoMode, serverBackendReady, setCustomers, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setCustomers, announce],
   );
 
   const updateCustomer = useCallback(
     (id: string, values: { name: string; phone: string; email?: string }) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         return "Sunucu veritabanı bağlantısı yapılandırılmamış. Müşteri bilgileri güncellenemedi.";
       }
       const trimmed = values.name.trim();
@@ -730,12 +749,12 @@ function DemoState({
       }
       announce("Müşteri bilgileri güncellendi.");
     },
-    [isDemoMode, serverBackendReady, setCustomers, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setCustomers, announce],
   );
 
   const deleteCustomer = useCallback(
     (id: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         const msg =
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Müşteri silinemedi.";
         announce(msg);
@@ -761,7 +780,7 @@ function DemoState({
       }
       announce("Müşteri kaydı silindi.");
     },
-    [isDemoMode, serverBackendReady, setVehicles, setCustomers, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, setCustomers, announce],
   );
 
   const updateVehicle = useCallback(
@@ -778,7 +797,7 @@ function DemoState({
         customerId: string;
       },
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         return "Sunucu veritabanı bağlantısı yapılandırılmamış. Araç bilgileri güncellenemedi.";
       }
       const plate = formatPlate(values.plate);
@@ -862,12 +881,12 @@ function DemoState({
       }
       announce("Araç bilgileri güncellendi.");
     },
-    [isDemoMode, serverBackendReady, setVehicles, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, setOrders, announce],
   );
 
   const toggleVehicleActive = useCallback(
     (id: string, active: boolean) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Araç durumu güncellenemedi.",
         );
@@ -900,7 +919,7 @@ function DemoState({
           : "Araç önceki (pasif) araçlar arasına alındı.",
       );
     },
-    [isDemoMode, serverBackendReady, setVehicles, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, announce],
   );
 
   const replaceCustomerVehicle = useCallback(
@@ -916,7 +935,7 @@ function DemoState({
         fuelType?: string;
       },
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         const msg =
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Araç değişimi kaydedilemedi.";
         announce(msg);
@@ -999,12 +1018,12 @@ function DemoState({
       );
       return { vehicle: newVehicle };
     },
-    [isDemoMode, serverBackendReady, setVehicles, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, announce],
   );
 
   const deleteVehicle = useCallback(
     (id: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         const msg =
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Araç silinemedi.";
         announce(msg);
@@ -1030,12 +1049,12 @@ function DemoState({
       }
       announce("Araç kaydı silindi.");
     },
-    [isDemoMode, serverBackendReady, setAppointments, setVehicles, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, setVehicles, announce],
   );
 
   const assignTechnician = useCallback(
     (orderId: string, technicianId: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İşletme verisi kaydedilemedi.",
         );
@@ -1084,12 +1103,12 @@ function DemoState({
       announce(`Sorumlu usta güncellendi: ${tech.name}.`);
       return true;
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const collectPayment = useCallback(
     (id: string, amount: number) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Tahsilat kaydedilemedi.",
         );
@@ -1153,12 +1172,12 @@ function DemoState({
       }
       return false;
     },
-    [isDemoMode, serverBackendReady, payments, setOrders, setPayments, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, payments, setOrders, setPayments, announce],
   );
 
   const updateAppointment = useCallback(
     (id: string, values: Record<string, unknown>) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Randevu taşınamadı.",
         );
@@ -1196,12 +1215,12 @@ function DemoState({
       }
       announce("Randevu güncellendi.");
     },
-    [isDemoMode, serverBackendReady, setAppointments, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, announce],
   );
 
   const deleteAppointment = useCallback(
     (id: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Randevu silinemedi.",
         );
@@ -1224,7 +1243,7 @@ function DemoState({
       }
       announce("Randevu silindi.");
     },
-    [isDemoMode, serverBackendReady, setAppointments, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, announce],
   );
 
   const addAppointment = useCallback(
@@ -1236,7 +1255,7 @@ function DemoState({
       status?: string,
       durationMinutes?: number,
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Randevu kaydedilemedi.",
         );
@@ -1296,7 +1315,7 @@ function DemoState({
       announce("Randevu kaydedildi.");
       return true;
     },
-    [isDemoMode, serverBackendReady, setAppointments, branchId, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, branchId, announce],
   );
 
   const saveFaultQuery = useCallback(
@@ -1308,7 +1327,7 @@ function DemoState({
       technicianNotes?: string;
       attachedToOrderId?: string;
     }) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Arıza sorgusu kaydedilemedi.",
         );
@@ -1354,12 +1373,12 @@ function DemoState({
       announce("Arıza kodu sorgusu geçmişe kaydedildi.");
       return id;
     },
-    [isDemoMode, serverBackendReady, faultHistory, setFaultHistory, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, faultHistory, setFaultHistory, announce],
   );
 
   const attachFaultToWorkOrder = useCallback(
     (orderId: string, dtcCode: string, titleTr: string, checklist: string[]) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Arıza kodu iş emrine eklenemedi.",
         );
@@ -1414,7 +1433,7 @@ function DemoState({
       announce(`Arıza kodu ${orderId} iş emrine eklendi.`);
       return true;
     },
-    [isDemoMode, serverBackendReady, setOrders, currentUser, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, currentUser, announce],
   );
 
   const createRecord = useCallback(
@@ -1556,7 +1575,7 @@ function DemoState({
         lastService: null,
       };
 
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         const msg =
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Gerçek işletme verileri tarayıcıya kaydedilmez.";
         announce(msg);
@@ -1598,12 +1617,12 @@ function DemoState({
       announce("Müşteri ve araç başarıyla kaydedildi.");
       return { vehicle, customer };
     },
-    [isDemoMode, serverBackendReady, setCustomers, setVehicles, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setCustomers, setVehicles, announce],
   );
 
   const createRecordAsync = useCallback(
     async (input: NewRecordInput) => {
-      if (isDemoMode) {
+      if (canPersistLocally && !serverBackendReady) {
         return createRecord(input);
       }
       if (!serverBackendReady) {
@@ -1764,12 +1783,12 @@ function DemoState({
       announce("Müşteri ve araç veritabanına kaydedildi.");
       return { vehicle: resolvedVehicle, customer: resolvedCustomer };
     },
-    [isDemoMode, serverBackendReady, createRecord, setCustomers, setVehicles, announce],
+    [canPersistLocally, serverBackendReady, createRecord, setCustomers, setVehicles, announce],
   );
 
   const acceptVehicle = useCallback(
     (input: IntakeInput) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         const msg =
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İş emri oluşturulamadı.";
         announce(msg);
@@ -1947,12 +1966,12 @@ function DemoState({
       announce(`${vehicle.plate} için ${id} oluşturuldu.`);
       return { orderId: id };
     },
-    [isDemoMode, serverBackendReady, technicians, branchId, userName, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, technicians, branchId, userName, setOrders, announce],
   );
 
   const acceptVehicleAsync = useCallback(
     async (input: IntakeInput): Promise<{ orderId?: string; error?: string }> => {
-      if (isDemoMode) {
+      if (canPersistLocally && !serverBackendReady) {
         return acceptVehicle(input);
       }
       if (!serverBackendReady) {
@@ -2138,12 +2157,12 @@ function DemoState({
       announce(`${vehicle.plate} için iş emri veritabanına kaydedildi.`);
       return { orderId: realId };
     },
-    [isDemoMode, serverBackendReady, acceptVehicle, technicians, branchId, userName, setOrders, announce],
+    [canPersistLocally, serverBackendReady, acceptVehicle, technicians, branchId, userName, setOrders, announce],
   );
 
   const changeStatus = useCallback(
     (id: string, status: WorkOrderStatus) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İş emri durumu güncellenemedi.",
         );
@@ -2240,12 +2259,12 @@ function DemoState({
       }
       announce(`Durum güncellendi: ${statuses[status].label}.`);
     },
-    [isDemoMode, serverBackendReady, setVehicles, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, setOrders, announce],
   );
 
   const quickTechnicianAction = useCallback(
     (id: string, status: WorkOrderStatus, actorName?: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İşlem kaydedilemedi.",
         );
@@ -2327,12 +2346,12 @@ function DemoState({
       }
       return false;
     },
-    [isDemoMode, serverBackendReady, technicianFor, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, technicianFor, setOrders, announce],
   );
 
   const addNote = useCallback(
     (id: string, text: string, author = "Ahmet") => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Not kaydedilemedi.",
         );
@@ -2387,12 +2406,12 @@ function DemoState({
       }
       announce("Personel iç notu kaydedildi.");
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const recordApproval = useCallback(
     (id: string, channel: string) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Müşteri onayı kaydedilemedi.",
         );
@@ -2460,7 +2479,7 @@ function DemoState({
       }
       announce("Müşteri onayı kaydedildi.");
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const addQuoteItem = useCallback(
@@ -2468,7 +2487,7 @@ function DemoState({
       orderId: string,
       item: Omit<QuoteItem, "id" | "total" | "status">,
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Teklif kalemi eklenemedi.",
         );
@@ -2539,12 +2558,12 @@ function DemoState({
       }
       announce("Teklif kalemi eklendi (Müşteri onayı bekliyor).");
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const setQuoteStatus = useCallback(
     (orderId: string, quoteStatus: QuoteStatus, channel = "Telefon") => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Teklif durumu güncellenemedi.",
         );
@@ -2663,7 +2682,7 @@ function DemoState({
       }
       announce(`Teklif durumu güncellendi: ${quoteStatusMeta[quoteStatus].label}.`);
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const toggleQuoteItemStatus = useCallback(
@@ -2672,7 +2691,7 @@ function DemoState({
       itemId: string,
       nextStatus: "APPROVED" | "REJECTED" | "PENDING",
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Teklif kalemi güncellenemedi.",
         );
@@ -2751,7 +2770,7 @@ function DemoState({
       }
       announce("Teklif kalemi durumu güncellendi.");
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const createPartRequest = useCallback(
@@ -2765,7 +2784,7 @@ function DemoState({
         note?: string;
       },
     ) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Parça talebi oluşturulamadı.",
         );
@@ -2830,12 +2849,12 @@ function DemoState({
       }
       announce(`Parça talebi oluşturuldu: ${partName} (${quantity} adet).`);
     },
-    [isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
   const updatePartRequestStatus = useCallback(
     (orderId: string, requestId: string, status: PartRequestStatus) => {
-      if (!isDemoMode && !serverBackendReady) {
+      if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Parça talebi güncellenemedi.",
         );
@@ -2952,7 +2971,7 @@ function DemoState({
         `Parça talebi güncellendi: ${partRequestStatuses[status].label}.`,
       );
     },
-    [isDemoMode, serverBackendReady, updateOperations, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, updateOperations, setOrders, announce],
   );
 
   const contextValue = useMemo<DemoContextValue>(

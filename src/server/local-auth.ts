@@ -2,7 +2,7 @@ import "server-only";
 // Development-only fallback used when Supabase is not configured. It is isolated in
 // this single module (plus the proxy/layout checks guarded by localAuthEnabled()) so it
 // can be deleted without touching the real auth flow. It is refused in production.
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
@@ -33,6 +33,7 @@ type Stored = {
   role?: string;
   plan?: string;
   createdAt?: string;
+  subscriptionEndDate?: string;
 };
 
 const demoAccounts: Record<string, { name: string; role: string }> = {
@@ -104,6 +105,7 @@ async function startSession(session: {
   branchSlug?: string;
   plan?: string;
   createdAt?: string;
+  subscriptionEndDate?: string;
 }) {
   const store = await cookies();
   const options = { ...base, maxAge: 60 * 60 * 24 * 7 };
@@ -150,6 +152,7 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
       isDemoSession: false,
       plan: registered.plan,
       createdAt: registered.createdAt,
+      subscriptionEndDate: registered.subscriptionEndDate,
     });
     const target = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/app";
     redirect(target);
@@ -252,6 +255,146 @@ export async function localSignUp(input: {
     createdAt,
   });
   redirect("/app");
+}
+
+const PLAN_FROM_PACKAGE_ID: Record<string, string> = {
+  "pkg-starter": "baslangic",
+  "pkg-atolye": "atolye",
+  "pkg-pro": "profesyonel",
+};
+
+export async function localCreateBusinessAccount(input: {
+  organizationName: string;
+  ownerName: string;
+  branchName?: string;
+  email: string;
+  tempPassword: string;
+  packageId?: string;
+  startDate?: string;
+  days?: number;
+}): Promise<
+  | {
+      ok: true;
+      data: {
+        organizationId: string;
+        branchId: string;
+        userId: string;
+        loginEmail: string;
+        branchName: string;
+        startDate: string;
+        endDate: string;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  if (!localAuthEnabled()) {
+    return {
+      ok: false,
+      error: "Yerel demo hesap oluşturma bu ortamda devre dışı.",
+    };
+  }
+
+  const caller = await readLocalSession();
+  if (!caller || caller.role !== "Süper Admin") {
+    return {
+      ok: false,
+      error: "Bu işlem için yetkili Süper Admin oturumu gereklidir.",
+    };
+  }
+
+  const orgName = input.organizationName.trim();
+  const ownerName = input.ownerName.trim();
+  const branchName = (input.branchName || "").trim() || "Merkez Şube";
+  const email = input.email.trim().toLowerCase();
+  const tempPassword = input.tempPassword;
+
+  if (orgName.length < 2 || ownerName.length < 2) {
+    return {
+      ok: false,
+      error: "İşletme adı ve yetkili ad soyadı en az 2 karakter olmalıdır.",
+    };
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return {
+      ok: false,
+      error: "Geçerli bir yönetici giriş e-postası girin.",
+    };
+  }
+  if (!tempPassword || tempPassword.length < 8) {
+    return {
+      ok: false,
+      error: "Geçici şifre en az 8 karakter olmalıdır.",
+    };
+  }
+
+  try {
+    checkRateLimit(`local-sa-create:${email}`, 12, 60_000);
+  } catch {
+    return {
+      ok: false,
+      error: "Çok fazla işletme açma denemesi yapıldı. Lütfen 1 dakika bekleyin.",
+    };
+  }
+
+  const users = await readUsers();
+  if (users[email] || demoAccounts[email]) {
+    return {
+      ok: false,
+      error: "Bu giriş e-postası ile kayıtlı bir hesap zaten var.",
+    };
+  }
+
+  const days = Math.min(3650, Math.max(1, Math.round(Number(input.days) || 365)));
+  const parsedStart = input.startDate ? new Date(input.startDate) : new Date();
+  const startObj = Number.isNaN(parsedStart.getTime()) ? new Date() : parsedStart;
+  const startDate = startObj.toISOString().slice(0, 10);
+  const endObj = new Date(startObj.getTime() + days * 86_400_000);
+  const endDate = endObj.toISOString().slice(0, 10);
+
+  const organizationId = randomUUID();
+  const branchId = randomUUID();
+  const userId = randomUUID();
+  const plan = PLAN_FROM_PACKAGE_ID[input.packageId ?? ""] ?? "profesyonel";
+
+  users[email] = {
+    name: ownerName,
+    hash: hashPassword(tempPassword),
+    org: orgName,
+    branch: branchName,
+    orgId: organizationId,
+    branchId,
+    userId,
+    role: "İşletme Sahibi",
+    plan,
+    createdAt: startObj.toISOString(),
+    subscriptionEndDate: endDate,
+  };
+
+  const signed = signPayload(JSON.stringify(users));
+  if (Buffer.byteLength(signed, "utf8") > 3800) {
+    return {
+      ok: false,
+      error: "Yerel demo tarayıcı hesap kotası doldu. Lütfen mevcut test çerezlerini temizleyin.",
+    };
+  }
+
+  (await cookies()).set(USERS_COOKIE, signed, {
+    ...base,
+    maxAge: 60 * 60 * 24 * 30,
+  });
+
+  return {
+    ok: true,
+    data: {
+      organizationId,
+      branchId,
+      userId,
+      loginEmail: email,
+      branchName,
+      startDate,
+      endDate,
+    },
+  };
 }
 
 export async function clearLocalSession() {
@@ -365,6 +508,10 @@ export async function readLocalSession() {
       isDemo,
       createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : undefined,
       plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
+      subscriptionEndDate:
+        typeof parsed.subscriptionEndDate === "string"
+          ? parsed.subscriptionEndDate
+          : undefined,
     };
   } catch {
     return null;

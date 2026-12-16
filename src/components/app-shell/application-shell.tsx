@@ -85,7 +85,9 @@ interface ApplicationShellProps {
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionEndDate?: string;
   } | null;
+  localWorkspaceEnabled?: boolean;
 }
 
 const navigation = [
@@ -269,6 +271,7 @@ function hasUnsavedFormData(): boolean {
 export function ApplicationShell({
   children,
   activeTenantInfo,
+  localWorkspaceEnabled = false,
 }: ApplicationShellProps) {
   const ready = useLocalReady();
   const router = useRouter();
@@ -293,6 +296,7 @@ export function ApplicationShell({
   const [businesses] = useLocalRepository<PlatformBusiness[]>(
     "super-admin:businesses",
     INITIAL_BUSINESSES,
+    localWorkspaceEnabled,
   );
   const {
     branchId,
@@ -330,7 +334,8 @@ export function ApplicationShell({
         : activeTenantInfo?.plan === "profesyonel"
           ? "Profesyonel Paket"
           : "14 Günlük Ücretsiz Deneme");
-  const subscriptionEndDate = matchedBiz?.endDate || trialEndDate;
+  const subscriptionEndDate =
+    matchedBiz?.endDate || activeTenantInfo?.subscriptionEndDate || trialEndDate;
   const remainingDays =
     !isDemo && subscriptionEndDate ? calculateRemainingDays(subscriptionEndDate) : null;
   const isSuspended = !isDemo && Boolean(matchedBiz?.isSuspended);

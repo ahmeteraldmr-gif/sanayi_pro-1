@@ -58,6 +58,21 @@ describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", 
     assert.equal(calculateBusinessStatus(minus2, false), "EXPIRED");
   });
 
+  test("QA-003: Super Admin provisioning enforces role check, password length >= 8, no admin keys and no fake real-backend success", async () => {
+    const saActions = await readFile("src/app/super-admin/actions.ts", "utf8");
+    const saLayout = await readFile("src/app/super-admin/layout.tsx", "utf8");
+    const localAuth = await readFile("src/server/local-auth.ts", "utf8");
+
+    assert.match(saLayout, /verifyPlatformAdmin\(/);
+    assert.match(saLayout, /Süper Admin/);
+    assert.match(saActions, /verifyPlatformAdmin\(/);
+    assert.match(saActions, /backendConfigured\(\)/);
+    assert.doesNotMatch(saActions + localAuth, /SERVICE_ROLE_KEY|auth\.admin|service_role/i);
+    assert.match(localAuth, /tempPassword\.length\s*<\s*8/);
+    assert.match(localAuth, /caller\.role\s*!==\s*"Süper Admin"/);
+    assert.match(localAuth, /hash:\s*hashPassword\(tempPassword\)/);
+  });
+
   describe("Embedded PGlite — Transactional Bundle, Photos, Idempotency & Null Intakes", () => {
     let db: PGlite;
     const ownerUserId = id(901);

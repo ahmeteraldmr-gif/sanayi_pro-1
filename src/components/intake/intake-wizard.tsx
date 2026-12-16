@@ -63,7 +63,15 @@ export function IntakeWizard({
   const router = useRouter();
   const {data:operations}=useOperations();
   const technicians=operations.employees.filter(e=>e.active);
-  const { vehicles, customers, orders, branchId, acceptVehicleAsync, activeBranchProfile } = useDemo();
+  const {
+    vehicles,
+    customers,
+    orders,
+    branchId,
+    acceptVehicleAsync,
+    activeBranchProfile,
+    activeTenantInfo,
+  } = useDemo();
   const intakeTemplates = activeBranchProfile?.quickActions?.length
     ? activeBranchProfile.quickActions.map((qa) => ({
         id: qa.id,
@@ -257,7 +265,7 @@ export function IntakeWizard({
         <div>
           <p className="app-overline">GÜNLÜK OPERASYON</p>
           <h1>Yeni Araç Kabul</h1>
-          <p>{branchName(branchId)} · Araç Kabul</p>
+          <p>{activeTenantInfo?.branchName || branchName(branchId)} · Araç Kabul</p>
         </div>
         <Dialog>
           <DialogTrigger asChild>

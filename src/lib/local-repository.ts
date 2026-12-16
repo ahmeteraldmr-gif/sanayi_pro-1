@@ -82,6 +82,23 @@ function emitKey(key: string) {
   set.forEach((listener) => listener());
 }
 
+function isBrowserDemoPersistenceAllowed(key: string): boolean {
+  return key.startsWith("demo:") || key === "recent";
+}
+
+function flushPendingWrites() {
+  flushScheduled = false;
+  if (typeof window === "undefined" || pendingWrites.size === 0) return;
+  for (const [k, val] of pendingWrites.entries()) {
+    pendingWrites.delete(k);
+    try {
+      window.localStorage.setItem(prefix + k, JSON.stringify(val));
+    } catch {
+      window.dispatchEvent(new CustomEvent("sanayipro:storage-error"));
+    }
+  }
+}
+
 function ensureStorageListener() {
   if (storageAttached || typeof window === "undefined") return;
   storageAttached = true;
@@ -92,38 +109,26 @@ function ensureStorageListener() {
       emitKey(changedKey);
     }
   });
-}
-
-function isBrowserDemoPersistenceAllowed(key: string): boolean {
-  return key.startsWith("demo:") || key === "recent";
+  window.addEventListener("pagehide", flushPendingWrites);
+  window.addEventListener("beforeunload", flushPendingWrites);
 }
 
 function scheduleFlush() {
   if (flushScheduled || typeof window === "undefined") return;
   flushScheduled = true;
-  const run = () => {
-    flushScheduled = false;
-    for (const [k, val] of pendingWrites.entries()) {
-      pendingWrites.delete(k);
-      if (!isBrowserDemoPersistenceAllowed(k)) continue;
-      try {
-        window.localStorage.setItem(prefix + k, JSON.stringify(val));
-      } catch {
-        window.dispatchEvent(new CustomEvent("sanayipro:storage-error"));
-      }
-    }
-  };
-  if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(run, { timeout: 120 });
-  } else {
-    setTimeout(run, 0);
-  }
+  setTimeout(flushPendingWrites, 0);
 }
 
 export function useLocalRepository<T>(
   key: string,
   initial: T,
+  allowBrowserStorage?: boolean,
 ): [T, (update: T | ((current: T) => T)) => void] {
+  const persistenceAllowed =
+    allowBrowserStorage !== undefined
+      ? allowBrowserStorage
+      : isBrowserDemoPersistenceAllowed(key);
+
   const subscribeKey = useCallback(
     (listener: () => void) => {
       ensureStorageListener();
@@ -143,7 +148,7 @@ export function useLocalRepository<T>(
   const read = useCallback((): T => {
     if (cache.has(key)) return cache.get(key) as T;
     // Real tenant sessions (org:*) never read or fall back to browser localStorage.
-    if (!isBrowserDemoPersistenceAllowed(key)) {
+    if (!persistenceAllowed) {
       cache.set(key, initial);
       return initial;
     }
@@ -170,7 +175,7 @@ export function useLocalRepository<T>(
       cache.set(key, initial);
       return initial;
     }
-  }, [key, initial]);
+  }, [key, initial, persistenceAllowed]);
 
   const value = useSyncExternalStore(subscribeKey, read, () => initial);
 
@@ -184,12 +189,12 @@ export function useLocalRepository<T>(
       if (Object.is(next, current)) return;
       cache.set(key, next);
       emitKey(key);
-      if (isBrowserDemoPersistenceAllowed(key)) {
+      if (persistenceAllowed) {
         pendingWrites.set(key, next);
         scheduleFlush();
       }
     },
-    [key, read],
+    [key, read, persistenceAllowed],
   );
 
   return [value, write];
