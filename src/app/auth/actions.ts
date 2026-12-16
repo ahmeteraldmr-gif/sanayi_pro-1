@@ -9,10 +9,7 @@ import {
   clearLocalSession,
   localSignIn,
   localSignUp,
-  startDemoSession,
   startSuperAdminSession,
-  startServiceManagerSession,
-  startTechnicianSession,
 } from "@/server/local-auth";
 import { provisionOwnerAccount } from "@/server/onboarding";
 import { completeSignIn } from "@/server/post-auth";
@@ -126,46 +123,6 @@ export async function startSuperAdminAction(targetOrForm?: string | FormData): P
   const safe = sanitizeRedirectUrl(redirectTo, "/super-admin");
   const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? safe : "/super-admin";
   await actionRedirect(target);
-}
-
-export async function startServiceManagerAction(targetOrForm?: string | FormData): Promise<void> {
-  if (!localAuthEnabled()) {
-    await actionRedirect("/login/?error=demo_disabled");
-  }
-  const redirectTo = typeof targetOrForm === "string" ? targetOrForm : String(targetOrForm?.get?.("redirectTo") ?? "");
-  await startServiceManagerSession();
-  const safe = sanitizeRedirectUrl(redirectTo, "/app");
-  const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  await actionRedirect(target);
-}
-
-export async function startTechnicianAction(targetOrForm?: string | FormData): Promise<void> {
-  if (!localAuthEnabled()) {
-    await actionRedirect("/login/?error=demo_disabled");
-  }
-  const redirectTo = typeof targetOrForm === "string" ? targetOrForm : String(targetOrForm?.get?.("redirectTo") ?? "");
-  await startTechnicianSession();
-  const safe = sanitizeRedirectUrl(redirectTo, "/app");
-  const target = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  await actionRedirect(target);
-}
-
-export async function startDemoTrialAction(branchOrForm?: string | FormData, redirectTo?: string): Promise<void> {
-  if (!localAuthEnabled()) {
-    await actionRedirect("/login/?error=demo_disabled");
-  }
-  let branchId = "motor-mekanik";
-  let target = redirectTo;
-  if (typeof branchOrForm === "string") {
-    branchId = branchOrForm || "motor-mekanik";
-  } else if (branchOrForm) {
-    branchId = String(branchOrForm.get("branchId") ?? "motor-mekanik");
-    target = String(branchOrForm.get("redirectTo") ?? target ?? "");
-  }
-  await startDemoSession(branchId);
-  const safe = sanitizeRedirectUrl(target, "/app");
-  const finalTarget = safe === "/super-admin" || safe.startsWith("/super-admin/") ? "/app" : safe;
-  await actionRedirect(finalTarget);
 }
 
 async function requestOrigin() {

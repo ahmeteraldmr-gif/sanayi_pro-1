@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useMemo, type MouseEvent } from "react";
+import { useActionState, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import {
   Mail,
@@ -10,146 +10,19 @@ import {
   ArrowRight,
   AlertCircle,
   Loader2,
-  Check,
-  Search,
-  Wrench,
-  Cog,
-  Gauge,
-  Disc,
-  Flame,
-  Zap,
-  Cpu,
-  Snowflake,
-  BatteryCharging,
-  Hammer,
-  Paintbrush,
   Sparkles,
-  Layers,
-  Shield,
-  Scissors,
-  KeyRound,
-  Radio,
-  Wind,
-  Thermometer,
-  CircleDot,
-  Timer,
-  Fuel,
-  Activity,
-  Armchair,
-  Battery,
-  Clock,
-  Key,
-  Navigation,
-  Palette,
-  Repeat,
-  ShieldAlert,
-  Square,
-  Target,
-  Volume2,
 } from "lucide-react";
 import {
   requestPasswordResetAction,
   signInAction,
-  startDemoTrialAction,
   startSuperAdminAction,
-  startServiceManagerAction,
-  startTechnicianAction,
 } from "@/app/auth/actions";
-import {
-  CRAFTSMAN_BRANCHES,
-  type CraftsmanBranchId,
-  type BranchCategory,
-} from "@/lib/branch-profiles";
 
 interface LoginFormProps {
   configured?: boolean;
   demoEnabled?: boolean;
   redirectTo?: string;
 }
-
-function renderBranchIcon(name: string | undefined, size: number) {
-  switch (name) {
-    case "Cog":
-      return <Cog size={size} />;
-    case "Gauge":
-      return <Gauge size={size} />;
-    case "Disc":
-      return <Disc size={size} />;
-    case "Flame":
-      return <Flame size={size} />;
-    case "Zap":
-      return <Zap size={size} />;
-    case "Cpu":
-      return <Cpu size={size} />;
-    case "Snowflake":
-      return <Snowflake size={size} />;
-    case "BatteryCharging":
-      return <BatteryCharging size={size} />;
-    case "Hammer":
-      return <Hammer size={size} />;
-    case "Paintbrush":
-      return <Paintbrush size={size} />;
-    case "Sparkles":
-      return <Sparkles size={size} />;
-    case "Layers":
-      return <Layers size={size} />;
-    case "Shield":
-      return <Shield size={size} />;
-    case "Scissors":
-      return <Scissors size={size} />;
-    case "KeyRound":
-      return <KeyRound size={size} />;
-    case "Radio":
-      return <Radio size={size} />;
-    case "Wind":
-      return <Wind size={size} />;
-    case "Thermometer":
-      return <Thermometer size={size} />;
-    case "CircleDot":
-      return <CircleDot size={size} />;
-    case "Timer":
-      return <Timer size={size} />;
-    case "Fuel":
-      return <Fuel size={size} />;
-    case "Activity":
-      return <Activity size={size} />;
-    case "Armchair":
-      return <Armchair size={size} />;
-    case "Battery":
-      return <Battery size={size} />;
-    case "Clock":
-      return <Clock size={size} />;
-    case "Key":
-      return <Key size={size} />;
-    case "Navigation":
-      return <Navigation size={size} />;
-    case "Palette":
-      return <Palette size={size} />;
-    case "Repeat":
-      return <Repeat size={size} />;
-    case "ShieldAlert":
-      return <ShieldAlert size={size} />;
-    case "Square":
-      return <Square size={size} />;
-    case "Target":
-      return <Target size={size} />;
-    case "Volume2":
-      return <Volume2 size={size} />;
-    default:
-      return <Wrench size={size} />;
-  }
-}
-
-const CATEGORY_DEFS: Array<{
-  id: "ALL" | BranchCategory;
-  shortName: string;
-}> = [
-  { id: "ALL", shortName: "Tümü" },
-  { id: "Mekanik & Güç Aktarma", shortName: "Mekanik" },
-  { id: "Elektrik & Elektronik", shortName: "Elektrik" },
-  { id: "Gövde, Boya & Cam", shortName: "Gövde & Boya" },
-  { id: "Donanım, Lastik & Bakım", shortName: "Donanım & Bakım" },
-];
 
 export function LoginForm({
   configured = false,
@@ -158,12 +31,6 @@ export function LoginForm({
 }: LoginFormProps) {
   const [state, action, pending] = useActionState(signInAction, null);
   const [showPassword, setShowPassword] = useState(false);
-  const [demoPending, setDemoPending] = useState(false);
-
-  // Branch demo selection
-  const [selectedBranchId, setSelectedBranchId] = useState<CraftsmanBranchId>("motor-mekanik");
-  const [branchSearch, setBranchSearch] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<"ALL" | BranchCategory>("ALL");
 
   // Standard account credentials
   const [email, setEmail] = useState<string>("");
@@ -173,22 +40,6 @@ export function LoginForm({
   const [resetPending, setResetPending] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
   const [resetError, setResetError] = useState("");
-
-  const categories = useMemo(
-    () =>
-      CATEGORY_DEFS.map((cat) => {
-        const count =
-          cat.id === "ALL"
-            ? CRAFTSMAN_BRANCHES.length
-            : CRAFTSMAN_BRANCHES.filter((b) => b.category === cat.id).length;
-        return {
-          ...cat,
-          count,
-          label: `${cat.shortName} (${count})`,
-        };
-      }),
-    [],
-  );
 
   const handlePasswordReset = async () => {
     const cleaned = resetEmail.trim().toLowerCase();
@@ -217,48 +68,7 @@ export function LoginForm({
     }
   };
 
-  const filteredBranches = useMemo(() => {
-    return CRAFTSMAN_BRANCHES.filter((b) => {
-      const matchesCategory =
-        selectedCategory === "ALL" || b.category === selectedCategory;
-      const q = branchSearch.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        b.name.toLowerCase().includes(q) ||
-        b.craftsmanTitle.toLowerCase().includes(q) ||
-        b.shortDesc.toLowerCase().includes(q) ||
-        b.businessName.toLowerCase().includes(q);
-      return matchesCategory && matchesSearch;
-    });
-  }, [branchSearch, selectedCategory]);
-
-  const selectedBranch = useMemo(() => {
-    return (
-      CRAFTSMAN_BRANCHES.find((b) => b.id === selectedBranchId) ??
-      CRAFTSMAN_BRANCHES[0]
-    );
-  }, [selectedBranchId]);
-
-  const handleStartBranchDemo = async (e?: MouseEvent<HTMLButtonElement>) => {
-    e?.preventDefault();
-    setDemoPending(true);
-    try {
-      await startDemoTrialAction(selectedBranch.id, redirectTo);
-    } catch (err) {
-      if (String(err).includes("NEXT_REDIRECT")) throw err;
-    } finally {
-      setDemoPending(false);
-    }
-  };
-
-  const handleFillDemoCreds = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-  };
-
-  const [directRolePending, setDirectRolePending] = useState<
-    "superadmin" | "manager" | "technician" | null
-  >(null);
+  const [directRolePending, setDirectRolePending] = useState<"superadmin" | null>(null);
 
   const handleDirectSuperAdmin = async (e?: MouseEvent<HTMLButtonElement>) => {
     e?.preventDefault();
@@ -272,34 +82,9 @@ export function LoginForm({
     }
   };
 
-  const handleDirectManager = async (e?: MouseEvent<HTMLButtonElement>) => {
-    e?.preventDefault();
-    setDirectRolePending("manager");
-    try {
-      await startServiceManagerAction(redirectTo);
-    } catch (err) {
-      if (String(err).includes("NEXT_REDIRECT")) throw err;
-    } finally {
-      setDirectRolePending(null);
-    }
-  };
-
-  const handleDirectTechnician = async (e?: MouseEvent<HTMLButtonElement>) => {
-    e?.preventDefault();
-    setDirectRolePending("technician");
-    try {
-      await startTechnicianAction(redirectTo);
-    } catch (err) {
-      if (String(err).includes("NEXT_REDIRECT")) throw err;
-    } finally {
-      setDirectRolePending(null);
-    }
-  };
-
   return (
     <form action={action} className="login-form" noValidate={false} suppressHydrationWarning>
       <input type="hidden" name="redirectTo" value={redirectTo || ""} />
-      <input type="hidden" name="branchId" value={selectedBranch.id} />
 
       {/* ==================================================================
           1. STANDART HESAP GİRİŞİ (İLK EKRANDA ÖNCELİKLİ)
@@ -486,12 +271,12 @@ export function LoginForm({
       </Link>
 
       {/* ==================================================================
-          2. İSTEĞE BAĞLI DEMO SEÇENEKLERİ (Yalnızca Demo Aktifse)
+          2. YEREL PLATFORM YÖNETİMİ (Yalnızca Yerel / Backend Yokken)
           ================================================================== */}
       {demoEnabled && (
         <>
           <div className="login-divider" aria-hidden="true">
-            <span>İzole Demo Ortamı (İsteğe Bağlı)</span>
+            <span>Platform Yönetimi</span>
           </div>
 
           <div className="login-direct-group">
@@ -524,224 +309,7 @@ export function LoginForm({
                 <ArrowRight size={16} className="text-purple-700" />
               )}
             </button>
-
-            <button
-              type="submit"
-              formAction={startServiceManagerAction}
-              formNoValidate
-              onClick={handleDirectManager}
-              disabled={directRolePending !== null || pending}
-              className="login-direct-btn login-direct-btn-manager"
-              title="Oto Servis Paneli: İş Emirleri, Araç Kabul, Yedek Parça & Kasa"
-            >
-              <div className="login-direct-content">
-                <div className="login-direct-icon-box login-direct-icon-blue">
-                  <Wrench size={17} />
-                </div>
-                <div className="login-direct-text-col">
-                  <div className="login-direct-title-row">
-                    <span>🏢 Servis Yöneticisi Paneline Gir</span>
-                    <span className="login-direct-badge login-direct-badge-blue">DEMO ATÖLYE</span>
-                  </div>
-                  <div className="login-direct-subtitle">
-                    İş Emirleri, Araç Kabul, Müşteriler, Kasa ve Stok Yönetimi
-                  </div>
-                </div>
-              </div>
-              {directRolePending === "manager" ? (
-                <Loader2 className="login-spinner text-blue-700" size={16} />
-              ) : (
-                <ArrowRight size={16} className="text-blue-700" />
-              )}
-            </button>
-
-            <button
-              type="submit"
-              formAction={startTechnicianAction}
-              formNoValidate
-              onClick={handleDirectTechnician}
-              disabled={directRolePending !== null || pending}
-              className="login-direct-btn login-direct-btn-technician"
-              title="Atölye Masası: Tamir, Usta İş Listesi, Arıza Bildirimi & Parça Talebi"
-            >
-              <div className="login-direct-content">
-                <div className="login-direct-icon-box login-direct-icon-emerald">
-                  <Cog size={17} />
-                </div>
-                <div className="login-direct-text-col">
-                  <div className="login-direct-title-row">
-                    <span>🔧 Atölye Ustası (Mehmet Usta) ile Gir</span>
-                    <span className="login-direct-badge login-direct-badge-emerald">DEMO USTA</span>
-                  </div>
-                  <div className="login-direct-subtitle">
-                    Atölye İş Listesi, Arıza Tespiti ve Parça İsteme Ekranı
-                  </div>
-                </div>
-              </div>
-              {directRolePending === "technician" ? (
-                <Loader2 className="login-spinner text-emerald-700" size={16} />
-              ) : (
-                <ArrowRight size={16} className="text-emerald-700" />
-              )}
-            </button>
           </div>
-
-          <details className="login-demo-disclosure">
-            <summary className="login-demo-disclosure-summary">
-              <span>23 Usta Branşına Göre İzole Demo Deneyin</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </summary>
-
-            <div className="login-branch-demo-card" style={{ marginTop: 10 }}>
-              <div className="login-branch-demo-top">
-                <div className="login-branch-demo-tag">
-                  <Sparkles size={14} className="text-amber-500" aria-hidden="true" />
-                  <span>{CRAFTSMAN_BRANCHES.length} USTA BRANŞINA ÖZEL DENEYİM</span>
-                </div>
-                <span className="login-branch-demo-pill">İzole Atölye Demosu</span>
-              </div>
-
-              <div className="login-branch-demo-heading">
-                <strong>SanayiPro&apos;yu Mesleğinize Göre Deneyin</strong>
-                <p>
-                  Uzmanlık alanınızı seçin, SanayiPro&apos;nun sizin işinizde nasıl çalıştığını görün.
-                </p>
-              </div>
-
-              <div className="login-branch-search-bar">
-                <Search size={15} className="login-branch-search-icon" aria-hidden="true" />
-                <input
-                  type="search"
-                  value={branchSearch}
-                  onChange={(e) => setBranchSearch(e.target.value)}
-                  placeholder="Branş veya meslek ara (Motor, Şanzıman, Elektrik...)"
-                  className="login-branch-search-input"
-                  aria-label="Usta branşı ara"
-                />
-              </div>
-
-              <div className="login-branch-category-tabs" role="tablist" aria-label="Branş Kategorileri">
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selectedCategory === cat.id}
-                    onClick={() => setSelectedCategory(cat.id)}
-                    className={`login-branch-category-btn ${
-                      selectedCategory === cat.id ? "is-active" : ""
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              <div
-                className="login-branch-grid"
-                role="radiogroup"
-                aria-label="SanayiPro Usta Branşları"
-              >
-                {filteredBranches.map((branch) => {
-                  const isSelected = selectedBranchId === branch.id;
-
-                  return (
-                    <button
-                      key={branch.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => setSelectedBranchId(branch.id)}
-                      className={`login-branch-item ${isSelected ? "is-selected" : ""}`}
-                      title={`${branch.name} — ${branch.craftsmanTitle}`}
-                    >
-                      <span className="login-branch-item-icon">
-                        {renderBranchIcon(branch?.icon, 15)}
-                      </span>
-                      <span className="login-branch-item-name">{branch.name}</span>
-                      {isSelected && (
-                        <span className="login-branch-item-check" aria-hidden="true">
-                          <Check size={12} strokeWidth={3} />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                {filteredBranches.length === 0 && (
-                  <div className="login-branch-empty">
-                    <span>Aradığınız kriterde branş bulunamadı.</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="login-branch-preview">
-                <div className="login-branch-preview-header">
-                  <div className="login-branch-preview-icon">
-                    {renderBranchIcon(selectedBranch?.icon, 20)}
-                  </div>
-                  <div className="login-branch-preview-titles">
-                    <span className="login-branch-preview-title">
-                      {selectedBranch.name} · {selectedBranch.craftsmanTitle}
-                    </span>
-                    <span className="login-branch-preview-biz">
-                      Örnek Atölye: <strong>{selectedBranch.businessName}</strong>
-                    </span>
-                  </div>
-                </div>
-                <p className="login-branch-preview-desc">
-                  {selectedBranch.shortDesc}
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                formAction={startDemoTrialAction}
-                formNoValidate
-                onClick={handleStartBranchDemo}
-                disabled={demoPending || pending}
-                className="login-branch-demo-action-btn"
-              >
-                {demoPending ? (
-                  <>
-                    <Loader2 className="login-spinner" size={17} aria-hidden="true" />
-                    <span>{selectedBranch.craftsmanTitle} Demosu Hazırlanıyor…</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="truncate">
-                      {selectedBranch.craftsmanTitle} Demosuna Gir
-                    </span>
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </>
-                )}
-              </button>
-
-              <div className="login-creds-quick-links" style={{ marginTop: 10 }}>
-                <span className="login-creds-hint">Formu demo bilgisiyle doldur:</span>
-                <button
-                  type="button"
-                  className="login-creds-pill"
-                  onClick={() => handleFillDemoCreds("superadmin@sanayipro.com", "sanayipro_admin")}
-                >
-                  👑 Süper Admin
-                </button>
-                <button
-                  type="button"
-                  className="login-creds-pill"
-                  onClick={() => handleFillDemoCreds("admin@sanayipro.com", "sanayipro_admin")}
-                >
-                  🏢 Servis Yöneticisi
-                </button>
-                <button
-                  type="button"
-                  className="login-creds-pill"
-                  onClick={() => handleFillDemoCreds("mehmet.usta@sanayipro.com", "sanayipro_usta")}
-                >
-                  🔧 Usta Girişi
-                </button>
-              </div>
-            </div>
-          </details>
         </>
       )}
     </form>

@@ -55,7 +55,6 @@ import {
   type CraftsmanBranchProfile,
   type CraftsmanBranchId,
 } from "@/lib/branch-profiles";
-import { startDemoTrialAction } from "@/app/auth/actions";
 import {
   persistAddWorkOrderQuoteItemAction,
   persistAppointmentAction,
@@ -400,14 +399,8 @@ function DemoState({
   );
 
   const switchBranch = useCallback(async (newBranchId: CraftsmanBranchId) => {
-    try {
-      await startDemoTrialAction(newBranchId);
-    } catch (err) {
-      if (String(err).includes("NEXT_REDIRECT")) throw err;
-      const basePath = process.env.NODE_ENV === "production" ? "/sanayipro" : "";
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = `${basePath}/app/`;
-    }
+    void newBranchId;
+    return;
   }, []);
 
   const userRole = activeTenantInfo?.role || "İşletme Sahibi";

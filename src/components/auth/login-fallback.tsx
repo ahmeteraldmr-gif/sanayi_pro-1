@@ -1,16 +1,12 @@
 import Link from "next/link";
 import {
   Sparkles,
-  Wrench,
-  Cog,
   ArrowRight,
   Mail,
   Lock,
 } from "lucide-react";
 import {
   startSuperAdminAction,
-  startServiceManagerAction,
-  startTechnicianAction,
   signInFormAction,
 } from "@/app/auth/actions";
 
@@ -57,58 +53,10 @@ export function LoginStaticFallback({ redirectTo, isFallback }: LoginStaticFallb
           </div>
           <ArrowRight size={16} className="text-purple-700" />
         </button>
-
-        <button
-          type="submit"
-          formAction={startServiceManagerAction}
-          formNoValidate
-          className="login-direct-btn login-direct-btn-manager"
-          title="Oto Servis Paneli: İş Emirleri, Araç Kabul, Yedek Parça & Kasa"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-blue">
-              <Wrench size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>🏢 Servis Yöneticisi Paneline Gir</span>
-                <span className="login-direct-badge login-direct-badge-blue">ATÖLYE</span>
-              </div>
-              <div className="login-direct-subtitle">
-                İş Emirleri, Araç Kabul, Müşteriler, Kasa ve Stok Yönetimi
-              </div>
-            </div>
-          </div>
-          <ArrowRight size={16} className="text-blue-700" />
-        </button>
-
-        <button
-          type="submit"
-          formAction={startTechnicianAction}
-          formNoValidate
-          className="login-direct-btn login-direct-btn-technician"
-          title="Atölye Masası: Tamir, Usta İş Listesi, Arıza Bildirimi & Parça Talebi"
-        >
-          <div className="login-direct-content">
-            <div className="login-direct-icon-box login-direct-icon-emerald">
-              <Cog size={17} />
-            </div>
-            <div className="login-direct-text-col">
-              <div className="login-direct-title-row">
-                <span>🔧 Atölye Ustası (Mehmet Usta) ile Gir</span>
-                <span className="login-direct-badge login-direct-badge-emerald">USTA</span>
-              </div>
-              <div className="login-direct-subtitle">
-                Atölye İş Listesi, Arıza Tespiti ve Parça İsteme Ekranı
-              </div>
-            </div>
-          </div>
-          <ArrowRight size={16} className="text-emerald-700" />
-        </button>
       </div>
 
       <div className="login-divider" aria-hidden="true">
-        <span>veya kayıtlı işletmenizle giriş yapın</span>
+        <span>kayıtlı işletmenizle giriş yapın</span>
       </div>
 
       {/* E-posta Alanı */}
@@ -153,7 +101,6 @@ export function LoginStaticFallback({ redirectTo, isFallback }: LoginStaticFallb
         </div>
       </div>
 
-      {/* Beni Hatırla & Hızlı Link */}
       <div className="login-aux-row">
         <label htmlFor="login-remember-fb" className="login-remember">
           <input
@@ -165,9 +112,6 @@ export function LoginStaticFallback({ redirectTo, isFallback }: LoginStaticFallb
           />
           <span>Beni hatırla</span>
         </label>
-        <Link href="/app" className="login-direct-link" title="Doğrudan panele eriş">
-          Doğrudan Panele Geç →
-        </Link>
       </div>
 
       {/* Giriş Butonu */}

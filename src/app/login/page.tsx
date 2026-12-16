@@ -174,9 +174,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               ) : redirectTo ? (
                 <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "8px 12px", fontSize: "12px", color: "#1e40af", marginTop: "10px", display: "flex", alignItems: "center", gap: 8 }}>
                   <span>
-                    {demoEnabled
-                      ? "🔒 Güvenli servis alanına erişmek için lütfen giriş yapın veya aşağıdaki demo seçeneklerini kullanın."
-                      : "🔒 Güvenli servis alanına erişmek için lütfen hesabınızla giriş yapın."}
+                    🔒 Güvenli servis alanına erişmek için lütfen hesabınızla giriş yapın.
                   </span>
                 </div>
               ) : null}

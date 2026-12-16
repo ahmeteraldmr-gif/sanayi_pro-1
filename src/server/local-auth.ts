@@ -2,14 +2,19 @@ import "server-only";
 // Development-only fallback used when Supabase is not configured. It is isolated in
 // this single module (plus the proxy/layout checks guarded by localAuthEnabled()) so it
 // can be deleted without touching the real auth flow. It is refused in production.
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkRateLimit, localAuthEnabled, TENANT_COOKIE } from "./security";
-import { getBranchProfile } from "@/lib/branch-profiles";
 
 export const LOCAL_SESSION_COOKIE = "sanayipro-session";
 const USERS_COOKIE = "sanayipro-registered-users";
+const LOCAL_SUPER_ADMIN_EMAIL = "superadmin@sanayipro.com";
+const VERIFIED_DEMO_EMAILS = new Set([
+  "admin@sanayipro.com",
+  "mehmet.usta@sanayipro.com",
+  "demo@sanayipro.com",
+]);
 const FAILURE = { error: "E-posta veya şifre hatalı." };
 const LOCAL_HMAC_SECRET =
   process.env.SANAYIPRO_LOCAL_HMAC_SECRET ||
@@ -34,13 +39,6 @@ type Stored = {
   plan?: string;
   createdAt?: string;
   subscriptionEndDate?: string;
-};
-
-const demoAccounts: Record<string, { name: string; role: string }> = {
-  "superadmin@sanayipro.com": { name: "Platform Yöneticisi", role: "Süper Admin" },
-  "admin@sanayipro.com": { name: "Ahmet Yılmaz", role: "İşletme Sahibi" },
-  "mehmet.usta@sanayipro.com": { name: "Mehmet Usta", role: "Atölye Ustası" },
-  "demo@sanayipro.com": { name: "Ahmet Yılmaz", role: "İşletme Sahibi" },
 };
 
 function signPayload(jsonPayload: string): string {
@@ -80,12 +78,29 @@ function hashPassword(password: string) {
   const salt = randomBytes(16);
   return `${salt.toString("hex")}:${scryptSync(password, salt, 32).toString("hex")}`;
 }
+
 function verifyPassword(password: string, stored: string) {
   const [salt, hash] = stored.split(":");
   if (!salt || !hash) return false;
   const expected = Buffer.from(hash, "hex");
   const actual = scryptSync(password, Buffer.from(salt, "hex"), expected.length);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function verifyConfiguredSuperAdminPassword(candidate: string): boolean {
+  const configured = process.env.SANAYIPRO_LOCAL_SUPERADMIN_PASSWORD;
+  if (!configured || configured.length < 8) return false;
+  const expectedDigest = createHash("sha256").update(configured, "utf8").digest();
+  const actualDigest = createHash("sha256").update(candidate, "utf8").digest();
+  return timingSafeEqual(expectedDigest, actualDigest);
+}
+
+function isVerifiedDemoEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  return (
+    VERIFIED_DEMO_EMAILS.has(normalized) ||
+    (normalized.startsWith("demo.") && normalized.endsWith("@sanayipro.com"))
+  );
 }
 async function readUsers() {
   const raw = (await cookies()).get(USERS_COOKIE)?.value;
@@ -137,11 +152,17 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
   } catch {
     return { error: "Çok fazla hatalı giriş denemesi yapıldı. Lütfen 1 dakika bekleyin." };
   }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (isVerifiedDemoEmail(normalizedEmail)) {
+    return FAILURE;
+  }
+
   const users = await readUsers();
-  const registered = users[email];
+  const registered = users[normalizedEmail];
   if (registered && verifyPassword(password, registered.hash)) {
+    const isSuperAdmin = registered.role === "Süper Admin";
     await startSession({
-      email,
+      email: normalizedEmail,
       displayName: registered.name,
       organizationName: registered.org,
       branchName: registered.branch,
@@ -154,43 +175,13 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
       createdAt: registered.createdAt,
       subscriptionEndDate: registered.subscriptionEndDate,
     });
-    const target = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/app";
-    redirect(target);
-  }
-
-  // Only explicit demo accounts or demo.<slug>@sanayipro.com are permitted without registration
-  const demo = demoAccounts[email];
-  const isBranchDemoEmail = email.startsWith("demo.") && email.endsWith("@sanayipro.com");
-  if (!demo && !isBranchDemoEmail) {
-    return FAILURE;
-  }
-  if (password.length < 4) return FAILURE;
-
-  const isSuperAdmin = email === "superadmin@sanayipro.com" || demo?.role === "Süper Admin";
-  const resolvedSlug = isBranchDemoEmail
-    ? email.replace("demo.", "").split("@")[0]
-    : isSuperAdmin
-      ? undefined
-      : "motor-mekanik";
-  await startSession({
-    email,
-    displayName: demo?.name ?? "Demo Ustası",
-    organizationName: isSuperAdmin ? "SanayiPro Platform" : "Sanayi Oto Servis",
-    branchName: isSuperAdmin ? "Platform Merkezi" : "Dörtyol Şubesi",
-    role: isSuperAdmin ? "Süper Admin" : (demo?.role ?? "İşletme Sahibi"),
-    organizationId: uuid(isSuperAdmin ? 0 : 1),
-    branchId: uuid(isSuperAdmin ? 0 : 11),
-    userId: uuid(isSuperAdmin ? 0 : 101),
-    isDemoSession: !isSuperAdmin,
-    branchSlug: resolvedSlug,
-  });
-  if (isSuperAdmin) {
-    const target =
-      redirectTo && (redirectTo === "/super-admin" || redirectTo.startsWith("/super-admin/"))
-        ? redirectTo
-        : "/super-admin";
-    redirect(target);
-  } else {
+    if (isSuperAdmin) {
+      const target =
+        redirectTo && (redirectTo === "/super-admin" || redirectTo.startsWith("/super-admin/"))
+          ? redirectTo
+          : "/super-admin";
+      redirect(target);
+    }
     const target =
       redirectTo &&
       redirectTo.startsWith("/") &&
@@ -200,6 +191,30 @@ export async function localSignIn(email: string, password: string, redirectTo?: 
         : "/app";
     redirect(target);
   }
+
+  if (
+    normalizedEmail === LOCAL_SUPER_ADMIN_EMAIL &&
+    verifyConfiguredSuperAdminPassword(password)
+  ) {
+    await startSession({
+      email: LOCAL_SUPER_ADMIN_EMAIL,
+      displayName: "Platform Yöneticisi",
+      organizationName: "SanayiPro Platform",
+      branchName: "Platform Merkezi",
+      role: "Süper Admin",
+      organizationId: uuid(0),
+      branchId: uuid(0),
+      userId: uuid(0),
+      isDemoSession: false,
+    });
+    const target =
+      redirectTo && (redirectTo === "/super-admin" || redirectTo.startsWith("/super-admin/"))
+        ? redirectTo
+        : "/super-admin";
+    redirect(target);
+  }
+
+  return FAILURE;
 }
 
 export async function localSignUp(input: {
@@ -218,7 +233,7 @@ export async function localSignUp(input: {
     return { error: "Çok fazla kayıt denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin." };
   }
   const users = await readUsers();
-  if (users[input.email] || demoAccounts[input.email])
+  if (users[input.email] || input.email === LOCAL_SUPER_ADMIN_EMAIL || isVerifiedDemoEmail(input.email))
     return { error: "Bu e-posta adresi ile kayıtlı bir hesap zaten var." };
   const random = () => Math.floor(100000000000 + Math.random() * 900000000000);
   const orgId = uuid(random());
@@ -337,7 +352,7 @@ export async function localCreateBusinessAccount(input: {
   }
 
   const users = await readUsers();
-  if (users[email] || demoAccounts[email]) {
+  if (users[email] || email === LOCAL_SUPER_ADMIN_EMAIL || isVerifiedDemoEmail(email)) {
     return {
       ok: false,
       error: "Bu giriş e-postası ile kayıtlı bir hesap zaten var.",
@@ -401,30 +416,10 @@ export async function clearLocalSession() {
   (await cookies()).delete(LOCAL_SESSION_COOKIE);
 }
 
-export async function startDemoSession(branchId: string = "motor-mekanik") {
-  if (!localAuthEnabled()) return;
-  const profile = getBranchProfile(branchId);
-  const demoOrgNum = 9000 + profile.order;
-  const demoBranchNum = 9100 + profile.order;
-  const demoUserNum = 9200 + profile.order;
-  await startSession({
-    email: `demo.${profile.id}@sanayipro.com`,
-    displayName: profile.craftsmanTitle,
-    organizationName: profile.businessName,
-    branchName: profile.name,
-    role: "İşletme Sahibi",
-    organizationId: uuid(demoOrgNum),
-    branchId: uuid(demoBranchNum),
-    userId: uuid(demoUserNum),
-    isDemoSession: true,
-    branchSlug: profile.id,
-  });
-}
-
 export async function startSuperAdminSession() {
   if (!localAuthEnabled()) return;
   await startSession({
-    email: "superadmin@sanayipro.com",
+    email: LOCAL_SUPER_ADMIN_EMAIL,
     displayName: "Platform Yöneticisi",
     organizationName: "SanayiPro Platform",
     branchName: "Platform Merkezi",
@@ -436,38 +431,6 @@ export async function startSuperAdminSession() {
   });
 }
 
-export async function startServiceManagerSession() {
-  if (!localAuthEnabled()) return;
-  await startSession({
-    email: "admin@sanayipro.com",
-    displayName: "Ahmet Yılmaz",
-    organizationName: "Sanayi Oto Servis",
-    branchName: "Dörtyol Şubesi",
-    role: "İşletme Sahibi",
-    organizationId: uuid(1),
-    branchId: uuid(11),
-    userId: uuid(101),
-    isDemoSession: true,
-    branchSlug: "motor-mekanik",
-  });
-}
-
-export async function startTechnicianSession() {
-  if (!localAuthEnabled()) return;
-  await startSession({
-    email: "mehmet.usta@sanayipro.com",
-    displayName: "Mehmet Usta",
-    organizationName: "Sanayi Oto Servis",
-    branchName: "Dörtyol Şubesi",
-    role: "Atölye Ustası",
-    organizationId: uuid(1),
-    branchId: uuid(11),
-    userId: uuid(102),
-    isDemoSession: true,
-    branchSlug: "motor-mekanik",
-  });
-}
-
 export async function readLocalSession() {
   if (!localAuthEnabled()) return null;
   const raw = (await cookies()).get(LOCAL_SESSION_COOKIE)?.value;
@@ -475,37 +438,18 @@ export async function readLocalSession() {
   if (!parsed) return null;
   try {
     const email = String(parsed.email || "");
-    const isBranchDemoEmail = email.startsWith("demo.") && email.endsWith("@sanayipro.com");
-    const isKnownDemoEmail =
-      isBranchDemoEmail ||
-      email === "demo@sanayipro.com" ||
-      email === "admin@sanayipro.com" ||
-      email === "mehmet.usta@sanayipro.com";
-    const isDemo = Boolean(parsed.isDemoSession) || isKnownDemoEmail;
-    let branchSlug: string | undefined =
-      typeof parsed.branchSlug === "string" && parsed.branchSlug
-        ? parsed.branchSlug
-        : undefined;
-    if (isBranchDemoEmail) {
-      branchSlug = email.replace("demo.", "").split("@")[0];
-    } else if (isDemo && !branchSlug && email !== "superadmin@sanayipro.com") {
-      branchSlug = "motor-mekanik";
+    if (Boolean(parsed.isDemoSession) || isVerifiedDemoEmail(email)) {
+      return null;
     }
-    if (!isDemo) {
-      branchSlug = undefined;
-    }
-    const profile = isDemo && branchSlug ? getBranchProfile(branchSlug) : null;
-    const defaultOrgId = profile ? uuid(9000 + profile.order) : uuid(1);
-    const defaultBranchId = profile ? uuid(9100 + profile.order) : uuid(11);
     return {
-      organizationId: String(parsed.organizationId || defaultOrgId),
-      branchId: String(parsed.branchId || defaultBranchId),
+      organizationId: String(parsed.organizationId || ""),
+      branchId: String(parsed.branchId || ""),
       organizationName: String(parsed.organizationName || ""),
       branchName: String(parsed.branchName || ""),
       displayName: String(parsed.displayName || ""),
       role: String(parsed.role || "İşletme Sahibi"),
-      branchSlug,
-      isDemo,
+      branchSlug: undefined,
+      isDemo: false,
       createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : undefined,
       plan: typeof parsed.plan === "string" ? parsed.plan : undefined,
       subscriptionEndDate:

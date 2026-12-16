@@ -121,17 +121,12 @@ export function SuperAdminProvider({
       }
     }
 
-    // Offset base scale for realistic SaaS presentation (e.g. 128 total active base platform metric)
-    const baseActiveOffset = 122; // makes total active ~128 with initial seed
-    const baseNewOffset = 16;     // makes this month ~18
-    const basePendingOffset = 5;  // makes pending collections ~7
-
     return {
-      activeCount: active + baseActiveOffset,
+      activeCount: active,
       expiringCount: expiring,
       expiredCount: expired,
-      newThisMonthCount: newThisMonth + baseNewOffset,
-      pendingCollectionCount: pendingCollection + basePendingOffset,
+      newThisMonthCount: newThisMonth,
+      pendingCollectionCount: pendingCollection,
     };
   }, [businesses]);
 

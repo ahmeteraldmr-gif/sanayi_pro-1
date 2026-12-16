@@ -6,6 +6,9 @@ import { CRAFTSMAN_BRANCHES } from "../../src/lib/branch-profiles";
 import {
   calculateBusinessStatus,
   calculateRemainingDays,
+  INITIAL_BUSINESSES,
+  INITIAL_EXTENSION_LOGS,
+  INITIAL_PLATFORM_PAYMENTS,
 } from "../../src/lib/super-admin-data";
 import {
   provisionOwner,
@@ -71,6 +74,31 @@ describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", 
     assert.match(localAuth, /tempPassword\.length\s*<\s*8/);
     assert.match(localAuth, /caller\.role\s*!==\s*"Süper Admin"/);
     assert.match(localAuth, /hash:\s*hashPassword\(tempPassword\)/);
+  });
+
+  test("QA-004: Preset demo accounts, passwordless bypasses and automatic platform demo seeds are removed locally while Super Admin is preserved", async () => {
+    const localAuth = await readFile("src/server/local-auth.ts", "utf8");
+    const authActions = await readFile("src/app/auth/actions.ts", "utf8");
+    const loginForm = await readFile("src/components/auth/login-form.tsx", "utf8");
+    const loginFallback = await readFile("src/components/auth/login-fallback.tsx", "utf8");
+
+    assert.equal(INITIAL_BUSINESSES.length, 0);
+    assert.equal(INITIAL_EXTENSION_LOGS.length, 0);
+    assert.equal(INITIAL_PLATFORM_PAYMENTS.length, 0);
+
+    assert.doesNotMatch(
+      localAuth,
+      /startDemoSession|startServiceManagerSession|startTechnicianSession|password\.length\s*<\s*4/,
+    );
+    assert.match(localAuth, /isVerifiedDemoEmail\(normalizedEmail\)/);
+    assert.match(localAuth, /verifyConfiguredSuperAdminPassword/);
+    assert.match(localAuth, /startSuperAdminSession/);
+
+    assert.doesNotMatch(
+      authActions + loginForm + loginFallback,
+      /startServiceManagerAction|startTechnicianAction|startDemoTrialAction|mehmet\.usta@sanayipro\.com|admin@sanayipro\.com/,
+    );
+    assert.match(authActions, /startSuperAdminAction/);
   });
 
   describe("Embedded PGlite — Transactional Bundle, Photos, Idempotency & Null Intakes", () => {
