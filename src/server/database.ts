@@ -33,8 +33,49 @@ function getDatabase() {
     return databaseGlobal.sanayiproDatabase;
 }
 
-export async function probeDatabaseReadiness(): Promise<void> {
-  await getDatabase().$queryRaw`SELECT 1`;
+const REQUIRED_SCHEMA_TABLES = [
+  "organizations",
+  "branches",
+  "user_profiles",
+  "roles",
+  "permissions",
+  "role_permissions",
+  "organization_memberships",
+  "branch_memberships",
+  "platform_admins",
+  "customers",
+  "vehicles",
+  "staff_members",
+  "work_orders",
+  "suppliers",
+  "inventory_items",
+] as const;
+
+export type DatabaseReadinessResult =
+  | { ok: true }
+  | { ok: false; reason: "schema_missing"; missingTables?: string[] };
+
+export async function probeDatabaseReadiness(): Promise<DatabaseReadinessResult> {
+  const db = getDatabase();
+  await db.$queryRaw`SELECT 1`;
+  try {
+    await db.$queryRaw`SELECT sanayipro.current_user_id()`;
+    const rows = await db.$queryRaw<{ table_name: string }[]>`
+      SELECT table_name
+      FROM information_schema.tables
+      WHERE table_schema = 'sanayipro'
+    `;
+    const present = new Set(rows.map((row) => row.table_name));
+    const missingTables = REQUIRED_SCHEMA_TABLES.filter(
+      (tableName) => !present.has(tableName),
+    );
+    if (missingTables.length > 0) {
+      return { ok: false, reason: "schema_missing", missingTables };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "schema_missing" };
+  }
 }
 
 export type TenantTransaction = Prisma.TransactionClient;

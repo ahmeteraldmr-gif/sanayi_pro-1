@@ -71,7 +71,7 @@ export async function provisionOwner(
       `sanayipro:onboarding:${input.userId}`,
     ]);
     const existing = await client.query(
-      "SELECT 1 FROM sanayipro.organization_memberships WHERE user_id = auth.uid() LIMIT 1",
+      "SELECT 1 FROM sanayipro.organization_memberships WHERE user_id = sanayipro.current_user_id() LIMIT 1",
     );
     if (existing.rows.length) {
       await client.query("ROLLBACK");
@@ -114,6 +114,13 @@ export async function provisionOwner(
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     if (error instanceof AccessError) throw error;
+    const errObj = error as { code?: unknown; constraint?: unknown; message?: unknown } | null;
+    console.error("[sanayipro/onboarding] provisionOwner failed", {
+      pgCode: typeof errObj?.code === "string" ? errObj.code : undefined,
+      constraint: typeof errObj?.constraint === "string" ? errObj.constraint : undefined,
+      message:
+        error instanceof Error ? error.message.slice(0, 180) : "unknown_error",
+    });
     throw new AccessError("UNAVAILABLE", 503);
   }
 }

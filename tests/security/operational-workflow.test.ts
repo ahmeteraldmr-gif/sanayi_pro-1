@@ -1297,7 +1297,7 @@ describe(
          ORDER BY p.proname`,
       );
 
-      assert.equal(fnAudit.rows.length, 6);
+      assert.equal(fnAudit.rows.length, 7);
       for (const fn of fnAudit.rows) {
         assert.equal(fn.owner_name, "sanayipro_migrator", `${fn.proname} owner must be sanayipro_migrator`);
         assert.equal(fn.prosecdef, false, `${fn.proname} must be SECURITY INVOKER (prosecdef=false)`);
@@ -1307,6 +1307,11 @@ describe(
         );
         assert.equal(fn.public_exec, false, `PUBLIC must not have EXECUTE on ${fn.proname}`);
       }
+
+      const currentUserFn = fnAudit.rows.find((f) => f.proname === "current_user_id");
+      assert.ok(currentUserFn);
+      assert.equal(currentUserFn.runtime_exec, true);
+      assert.equal(currentUserFn.onboarding_exec, true);
 
       const platformAdminFn = fnAudit.rows.find((f) => f.proname === "is_platform_admin");
       assert.ok(platformAdminFn);

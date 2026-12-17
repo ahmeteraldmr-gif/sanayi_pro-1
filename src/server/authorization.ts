@@ -42,7 +42,7 @@ async function resolveTenant(
     JOIN sanayipro.roles r ON r.id = bm.role_id AND r.organization_id = bm.organization_id
     WHERE bm.branch_id = ${selection.branchId}::uuid
       AND bm.organization_id = ${selection.organizationId}::uuid
-      AND bm.user_id = auth.uid()
+      AND bm.user_id = sanayipro.current_user_id()
       AND bm.active = true
     LIMIT 1
   `;
@@ -74,7 +74,7 @@ export function verifyPlatformAdmin(userId: string) {
     const rows = await tx.$queryRaw<{ user_id: string; email: string }[]>`
       SELECT user_id, email
       FROM sanayipro.platform_admins
-      WHERE user_id = auth.uid() AND active = true
+      WHERE user_id = sanayipro.current_user_id() AND active = true
       LIMIT 1
     `;
     if (!rows[0]) throw new AccessError("FORBIDDEN", 403);
@@ -88,7 +88,7 @@ export async function listPlatformOrganizations(userId: string) {
     const admin = await tx.$queryRaw<{ user_id: string; email: string }[]>`
       SELECT user_id, email
       FROM sanayipro.platform_admins
-      WHERE user_id = auth.uid() AND active = true
+      WHERE user_id = sanayipro.current_user_id() AND active = true
       LIMIT 1
     `;
     if (!admin[0]) throw new AccessError("FORBIDDEN", 403);

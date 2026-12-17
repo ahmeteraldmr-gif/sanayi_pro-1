@@ -38,7 +38,26 @@ export async function GET() {
   }
 
   try {
-    await probeDatabaseReadiness();
+    const dbCheck = await probeDatabaseReadiness();
+    if (!dbCheck.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          ready: false,
+          mode: "database",
+          backendRequired: diag.realBackendRequired,
+          databasePersistence: false,
+          checks: {
+            auth: diag.auth,
+            database: dbCheck.reason,
+            onboarding: diag.onboardingDb,
+          },
+          release,
+          timestamp: Date.now(),
+        },
+        { status: 503, headers: NO_STORE_HEADERS },
+      );
+    }
     return NextResponse.json(
       {
         ok: true,

@@ -274,7 +274,7 @@ describe("Sign-up provisioning on actual embedded PostgreSQL", { concurrency: fa
     // Visible organizations are limited to those written by the current transaction.
     await asRaw(201, "", async (tx) => {
       assert.equal((await tx.query("SELECT 1 FROM sanayipro.organizations")).rows.length, 0);
-      assert.equal((await tx.query("SELECT 1 FROM sanayipro.organization_memberships WHERE user_id<>auth.uid()")).rows.length, 0);
+      assert.equal((await tx.query("SELECT 1 FROM sanayipro.organization_memberships WHERE user_id<>sanayipro.current_user_id()")).rows.length, 0);
     });
   });
 

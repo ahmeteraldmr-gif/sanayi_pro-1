@@ -14,6 +14,7 @@ import {
 import { provisionOwnerAccount } from "@/server/onboarding";
 import { completeSignIn } from "@/server/post-auth";
 import {
+  AccessError,
   backendConfigured,
   isUuid,
   localAuthEnabled,
@@ -21,6 +22,58 @@ import {
   sanitizeRedirectUrl,
   TENANT_COOKIE,
 } from "@/server/security";
+
+function describeServerError(error: unknown) {
+  const err = error as {
+    code?: unknown;
+    status?: unknown;
+    meta?: { code?: unknown };
+    cause?: { code?: unknown; message?: unknown };
+    message?: unknown;
+  } | null;
+  return {
+    code:
+      typeof err?.code === "string"
+        ? err.code
+        : typeof err?.meta?.code === "string"
+          ? err.meta.code
+          : typeof err?.cause?.code === "string"
+            ? err.cause.code
+            : undefined,
+    status: typeof err?.status === "number" ? err.status : undefined,
+    message:
+      error instanceof Error
+        ? error.message.slice(0, 180)
+        : typeof err?.message === "string"
+          ? err.message.slice(0, 180)
+          : "unknown_error",
+  };
+}
+
+function isDatabaseSchemaOrConnectionError(error: unknown): boolean {
+  if (
+    error instanceof AccessError &&
+    (error.code === "UNAVAILABLE" || error.code === "CONFIGURATION")
+  ) {
+    return true;
+  }
+  const info = describeServerError(error);
+  const code = info.code ?? "";
+  if (
+    code === "P2021" ||
+    code === "P2010" ||
+    code === "P1001" ||
+    code === "42P01" ||
+    code === "42501" ||
+    code === "42883" ||
+    code.startsWith("08")
+  ) {
+    return true;
+  }
+  return /does not exist|permission denied for schema|ECONNREFUSED|certificate verify failed/i.test(
+    info.message,
+  );
+}
 
 export type LoginState = { error?: string } | null;
 
@@ -112,6 +165,13 @@ export async function signInAction(
     }
   } catch (err) {
     if (isRedirect(err)) throw err;
+    console.error("[sanayipro/auth] signInAction workspace failure", describeServerError(err));
+    if (isDatabaseSchemaOrConnectionError(err)) {
+      return {
+        error:
+          "Giriş doğrulandı ancak veritabanı tabloları hazır değil veya bağlantıya ulaşılamıyor. Lütfen kurulum/migration durumunu doğrulayıp tekrar deneyin.",
+      };
+    }
     return {
       error: "Giriş şu anda tamamlanamıyor. Lütfen daha sonra tekrar deneyin.",
     };
@@ -259,10 +319,14 @@ export async function signUpAction(
         organizationName,
         branchName,
       });
-    } catch {
+    } catch (provErr) {
+      console.error(
+        "[sanayipro/auth] signUpAction provisioning failed",
+        describeServerError(provErr),
+      );
       return {
         error:
-          "Hesabınız oluşturuldu ancak işletme kurulumu tamamlanamadı. Lütfen giriş yaparak devam edin.",
+          "Hesabınız oluşturuldu ancak işletme kurulumu tamamlanamadı. Kurulum hazır olduğunda aynı hesapla giriş yaparak işletme kurulumunu tamamlayabilirsiniz.",
       };
     }
 
@@ -312,6 +376,48 @@ export async function selectTenantAction(form: FormData) {
     await actionRedirect("/auth/tenant?denied=1");
   }
   await actionRedirect("/app");
+}
+
+export async function completeInterruptedOnboardingAction(form: FormData) {
+  if (!backendConfigured() || !onboardingConfigured()) {
+    return await actionRedirect("/auth/tenant?setupError=config");
+  }
+  let user;
+  try {
+    user = await getVerifiedUser();
+  } catch {
+    return await actionRedirect("/login");
+  }
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const displayName = String(
+    form.get("displayName") ?? meta.display_name ?? "",
+  ).trim();
+  const organizationName = String(
+    form.get("organizationName") ?? meta.organization_name ?? "",
+  ).trim();
+  const branchName = String(
+    form.get("branchName") ?? meta.branch_name ?? "",
+  ).trim();
+  if (!displayName || !organizationName || !branchName) {
+    return await actionRedirect("/auth/tenant?setupError=missing");
+  }
+  try {
+    await provisionOwnerAccount({
+      userId: user.id,
+      displayName,
+      organizationName,
+      branchName,
+    });
+    const target = await completeSignIn(user);
+    return await actionRedirect(target);
+  } catch (err) {
+    if (isRedirect(err)) throw err;
+    console.error(
+      "[sanayipro/auth] completeInterruptedOnboardingAction failed",
+      describeServerError(err),
+    );
+    return await actionRedirect("/auth/tenant?setupError=unavailable");
+  }
 }
 
 export async function signOutAction() {

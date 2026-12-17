@@ -13,12 +13,16 @@ CREATE TABLE sanayipro.organizations (
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz(3) NOT NULL DEFAULT now()
 );
-CREATE TABLE sanayipro.user_profiles (
-  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE RESTRICT,
-  display_name text NOT NULL,
-  active boolean NOT NULL DEFAULT true,
-  created_at timestamptz(3) NOT NULL DEFAULT now()
-);
+DO $$ BEGIN
+  IF to_regclass('sanayipro.user_profiles') IS NULL THEN
+    CREATE TABLE sanayipro.user_profiles (
+      id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE RESTRICT,
+      display_name text NOT NULL,
+      active boolean NOT NULL DEFAULT true,
+      created_at timestamptz(3) NOT NULL DEFAULT now()
+    );
+  END IF;
+END $$;
 CREATE TABLE sanayipro.branches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES sanayipro.organizations(id) ON DELETE RESTRICT,
@@ -73,6 +77,14 @@ INSERT INTO sanayipro.permissions(code, name) VALUES
   ('app.access', 'Demo uygulama alanına erişim'),
   ('tenant.read', 'Seçili işletme ve şube temelini okuma');
 
+CREATE OR REPLACE FUNCTION sanayipro.current_user_id() RETURNS uuid
+LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
+  SELECT coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), ''),
+    nullif((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'), '')
+  )::uuid
+$$;
+
 -- SECURITY INVOKER only: no recursive definer/owner bypass is used.
 CREATE FUNCTION sanayipro.selected_organization() RETURNS uuid
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
@@ -85,41 +97,52 @@ $$;
 
 -- Self-membership discovery is allowed without a tenant selection. All other
 -- organization/branch reads remain membership-limited and narrow once selected.
-CREATE POLICY profile_self ON sanayipro.user_profiles FOR SELECT TO sanayipro_runtime
-USING (id = auth.uid() AND active);
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    WHERE c.relnamespace = 'sanayipro'::regnamespace
+      AND c.relname = 'user_profiles'
+      AND pg_get_userbyid(c.relowner) = current_user
+  ) THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'sanayipro' AND tablename = 'user_profiles' AND policyname = 'profile_self') THEN
+      CREATE POLICY profile_self ON sanayipro.user_profiles FOR SELECT TO sanayipro_runtime
+      USING (id = sanayipro.current_user_id() AND active);
+    END IF;
+  END IF;
+END $$;
 CREATE POLICY organization_membership_self ON sanayipro.organization_memberships FOR SELECT TO sanayipro_runtime
-USING (user_id = auth.uid() AND active
+USING (user_id = sanayipro.current_user_id() AND active
   AND (sanayipro.selected_organization() IS NULL OR organization_id = sanayipro.selected_organization())
   AND EXISTS (SELECT 1 FROM sanayipro.user_profiles p WHERE p.id = user_id));
 CREATE POLICY branch_membership_self ON sanayipro.branch_memberships FOR SELECT TO sanayipro_runtime
-USING (user_id = auth.uid() AND active
+USING (user_id = sanayipro.current_user_id() AND active
   AND (sanayipro.selected_organization() IS NULL OR organization_id = sanayipro.selected_organization())
   AND (sanayipro.selected_branch() IS NULL OR branch_id = sanayipro.selected_branch())
-  AND EXISTS (SELECT 1 FROM sanayipro.organization_memberships m WHERE m.organization_id = branch_memberships.organization_id AND m.user_id = auth.uid()));
+  AND EXISTS (SELECT 1 FROM sanayipro.organization_memberships m WHERE m.organization_id = branch_memberships.organization_id AND m.user_id = sanayipro.current_user_id()));
 CREATE POLICY organization_member_read ON sanayipro.organizations FOR SELECT TO sanayipro_runtime
 USING (active
   AND (sanayipro.selected_organization() IS NULL OR id = sanayipro.selected_organization())
-  AND EXISTS (SELECT 1 FROM sanayipro.organization_memberships m WHERE m.organization_id = organizations.id AND m.user_id = auth.uid()));
+  AND EXISTS (SELECT 1 FROM sanayipro.organization_memberships m WHERE m.organization_id = organizations.id AND m.user_id = sanayipro.current_user_id()));
 CREATE POLICY branch_member_read ON sanayipro.branches FOR SELECT TO sanayipro_runtime
 USING (active
   AND (sanayipro.selected_organization() IS NULL OR organization_id = sanayipro.selected_organization())
   AND (sanayipro.selected_branch() IS NULL OR id = sanayipro.selected_branch())
   AND EXISTS (SELECT 1 FROM sanayipro.organizations o WHERE o.id = branches.organization_id)
-  AND EXISTS (SELECT 1 FROM sanayipro.branch_memberships m WHERE m.branch_id = branches.id AND m.organization_id = branches.organization_id AND m.user_id = auth.uid()));
+  AND EXISTS (SELECT 1 FROM sanayipro.branch_memberships m WHERE m.branch_id = branches.id AND m.organization_id = branches.organization_id AND m.user_id = sanayipro.current_user_id()));
 CREATE POLICY role_tenant_read ON sanayipro.roles FOR SELECT TO sanayipro_runtime
 USING ((sanayipro.selected_organization() IS NULL OR organization_id = sanayipro.selected_organization())
   AND EXISTS (SELECT 1 FROM sanayipro.organizations o WHERE o.id = roles.organization_id));
 CREATE POLICY role_permission_tenant_read ON sanayipro.role_permissions FOR SELECT TO sanayipro_runtime
 USING (EXISTS (SELECT 1 FROM sanayipro.roles r WHERE r.id = role_permissions.role_id AND r.organization_id = role_permissions.organization_id));
 CREATE POLICY permission_authenticated_read ON sanayipro.permissions FOR SELECT TO sanayipro_runtime
-USING (EXISTS (SELECT 1 FROM sanayipro.user_profiles p WHERE p.id = auth.uid()));
+USING (EXISTS (SELECT 1 FROM sanayipro.user_profiles p WHERE p.id = sanayipro.current_user_id()));
 
 CREATE FUNCTION sanayipro.has_permission(required_code text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT EXISTS (
     SELECT 1 FROM sanayipro.branches b
-    JOIN sanayipro.branch_memberships bm ON bm.branch_id = b.id AND bm.organization_id = b.organization_id AND bm.user_id = auth.uid()
-    JOIN sanayipro.organization_memberships om ON om.organization_id = b.organization_id AND om.user_id = auth.uid()
+    JOIN sanayipro.branch_memberships bm ON bm.branch_id = b.id AND bm.organization_id = b.organization_id AND bm.user_id = sanayipro.current_user_id()
+    JOIN sanayipro.organization_memberships om ON om.organization_id = b.organization_id AND om.user_id = sanayipro.current_user_id()
     JOIN sanayipro.role_permissions rp ON rp.organization_id = b.organization_id AND (rp.role_id = bm.role_id OR rp.role_id = om.role_id)
     WHERE b.id = sanayipro.selected_branch()
       AND b.organization_id = sanayipro.selected_organization()
@@ -130,15 +153,24 @@ $$;
 -- Owner must obey RLS too. Only the explicit maintenance role can provision.
 DO $$ DECLARE table_name text; BEGIN
   FOREACH table_name IN ARRAY ARRAY['organizations','branches','user_profiles','organization_memberships','branch_memberships','roles','permissions','role_permissions'] LOOP
-    EXECUTE format('ALTER TABLE sanayipro.%I ENABLE ROW LEVEL SECURITY', table_name);
-    EXECUTE format('ALTER TABLE sanayipro.%I FORCE ROW LEVEL SECURITY', table_name);
-    EXECUTE format('CREATE POLICY maintenance ON sanayipro.%I FOR ALL TO sanayipro_migrator USING (true) WITH CHECK (true)', table_name);
-    EXECUTE format('REVOKE ALL ON sanayipro.%I FROM PUBLIC', table_name);
-    EXECUTE format('GRANT SELECT ON sanayipro.%I TO sanayipro_runtime', table_name);
+    IF EXISTS (
+      SELECT 1 FROM pg_class c
+      WHERE c.relnamespace = 'sanayipro'::regnamespace
+        AND c.relname = table_name
+        AND pg_get_userbyid(c.relowner) = current_user
+    ) THEN
+      EXECUTE format('ALTER TABLE sanayipro.%I ENABLE ROW LEVEL SECURITY', table_name);
+      EXECUTE format('ALTER TABLE sanayipro.%I FORCE ROW LEVEL SECURITY', table_name);
+      IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'sanayipro' AND tablename = table_name AND policyname = 'maintenance') THEN
+        EXECUTE format('CREATE POLICY maintenance ON sanayipro.%I FOR ALL TO sanayipro_migrator USING (true) WITH CHECK (true)', table_name);
+      END IF;
+      EXECUTE format('REVOKE ALL ON sanayipro.%I FROM PUBLIC', table_name);
+      EXECUTE format('GRANT SELECT ON sanayipro.%I TO sanayipro_runtime', table_name);
+    END IF;
   END LOOP;
 END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA sanayipro FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION sanayipro.selected_organization(), sanayipro.selected_branch(), sanayipro.has_permission(text) TO sanayipro_runtime;
+GRANT EXECUTE ON FUNCTION sanayipro.current_user_id(), sanayipro.selected_organization(), sanayipro.selected_branch(), sanayipro.has_permission(text) TO sanayipro_runtime;
 ALTER DEFAULT PRIVILEGES IN SCHEMA sanayipro REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES IN SCHEMA sanayipro REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 COMMIT;

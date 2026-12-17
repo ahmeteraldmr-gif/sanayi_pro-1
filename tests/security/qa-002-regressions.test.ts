@@ -596,5 +596,26 @@ describe("QA-002 Regressions — Metadata, Dates, Atomicity & Nullable Intake", 
       const localAuthSrc = await readFile("src/server/local-auth.ts", "utf8");
       assert.ok(localAuthSrc.includes("USERS_COOKIE_MAX_BYTES") || localAuthSrc.includes("> 3800"));
     });
+
+    test("hosted Supabase compat, schema readiness probe, and interrupted onboarding recovery are enforced", async () => {
+      const bootstrapSrc = await readFile("prisma/bootstrap.sql", "utf8");
+      assert.ok(bootstrapSrc.includes("CREATE OR REPLACE FUNCTION sanayipro.current_user_id()"));
+      assert.ok(bootstrapSrc.includes("CREATE TABLE IF NOT EXISTS sanayipro.user_profiles"));
+
+      const readyRoute = await readFile("src/app/api/ready/route.ts", "utf8");
+      assert.ok(readyRoute.includes("dbCheck.reason"));
+      assert.ok(readyRoute.includes("databasePersistence: false"));
+
+      const dbSrc = await readFile("src/server/database.ts", "utf8");
+      assert.ok(dbSrc.includes("REQUIRED_SCHEMA_TABLES"));
+      assert.ok(dbSrc.includes("schema_missing"));
+
+      const tenantPage = await readFile("src/app/auth/tenant/page.tsx", "utf8");
+      assert.ok(tenantPage.includes("completeInterruptedOnboardingAction"));
+
+      const actionsSrc = await readFile("src/app/auth/actions.ts", "utf8");
+      assert.ok(actionsSrc.includes("isDatabaseSchemaOrConnectionError"));
+      assert.ok(actionsSrc.includes("completeInterruptedOnboardingAction"));
+    });
   });
 });

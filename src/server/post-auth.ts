@@ -26,8 +26,15 @@ export async function completeSignIn(user: User): Promise<string> {
   if (!choices.length && onboardingConfigured()) {
     try {
       await ensureOwnerProvisioned(user);
-    } catch {
-      // Surface as "no workspace" below; the next sign-in retries idempotently.
+    } catch (error) {
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code)
+          : undefined;
+      console.error("[sanayipro/post-auth] ensureOwnerProvisioned failed", {
+        code,
+        message: error instanceof Error ? error.message.slice(0, 160) : "unknown",
+      });
     }
     choices = await tenantChoicesForVerifiedIdentity(user.id);
   }

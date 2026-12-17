@@ -433,8 +433,8 @@ CREATE OR REPLACE FUNCTION sanayipro.has_permission(required_code text) RETURNS 
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT EXISTS (
     SELECT 1 FROM sanayipro.branches b
-    JOIN sanayipro.branch_memberships bm ON bm.branch_id = b.id AND bm.organization_id = b.organization_id AND bm.user_id = auth.uid() AND bm.active
-    JOIN sanayipro.organization_memberships om ON om.organization_id = b.organization_id AND om.user_id = auth.uid() AND om.active
+    JOIN sanayipro.branch_memberships bm ON bm.branch_id = b.id AND bm.organization_id = b.organization_id AND bm.user_id = sanayipro.current_user_id() AND bm.active
+    JOIN sanayipro.organization_memberships om ON om.organization_id = b.organization_id AND om.user_id = sanayipro.current_user_id() AND om.active
     JOIN sanayipro.roles r ON r.organization_id = b.organization_id AND (r.id = bm.role_id OR r.id = om.role_id)
     JOIN sanayipro.role_permissions rp ON rp.organization_id = b.organization_id AND rp.role_id = r.id
     WHERE b.id = sanayipro.selected_branch()
@@ -451,7 +451,7 @@ CREATE OR REPLACE FUNCTION sanayipro.is_platform_admin() RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT EXISTS (
     SELECT 1 FROM sanayipro.platform_admins pa
-    WHERE pa.user_id = auth.uid() AND pa.active
+    WHERE pa.user_id = sanayipro.current_user_id() AND pa.active
   )
 $$;
 
@@ -462,7 +462,7 @@ CREATE POLICY maintenance ON sanayipro.platform_admins FOR ALL TO sanayipro_migr
 REVOKE ALL ON sanayipro.platform_admins FROM PUBLIC;
 GRANT SELECT ON sanayipro.platform_admins TO sanayipro_runtime;
 CREATE POLICY platform_admin_self_read ON sanayipro.platform_admins FOR SELECT TO sanayipro_runtime
-USING (user_id = auth.uid() AND active);
+USING (user_id = sanayipro.current_user_id() AND active);
 CREATE POLICY platform_admin_read_organizations ON sanayipro.organizations FOR SELECT TO sanayipro_runtime
 USING (sanayipro.is_platform_admin());
 CREATE POLICY platform_admin_read_branches ON sanayipro.branches FOR SELECT TO sanayipro_runtime
