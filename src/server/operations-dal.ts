@@ -4,6 +4,7 @@ import type { TenantTransaction } from "./database";
 import {
   addWorkOrderLabor,
   addWorkOrderNote,
+  addWorkOrderPhoto,
   addWorkOrderQuoteItem,
   adjustInventoryStock,
   assignTechnicianToWorkOrder,
@@ -243,6 +244,7 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
 
     const orders: WorkOrder[] = dbOrders.map((o) => ({
       id: o.id,
+      orderNumber: o.orderNumber,
       vehicleId: o.vehicleId,
       customerId: o.customerId,
       branchId: "dortyol",
@@ -441,7 +443,7 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
     const appointments = dbAppointments.map((a) => ({
       id: a.id,
       vehicleId: a.vehicleId,
-      at: a.startsAt.toISOString().slice(0, 16),
+      at: a.startsAt.toISOString(),
       durationMinutes: a.durationMinutes,
       endAt: a.endsAt.toISOString(),
       updatedAt: a.updatedAt.toISOString(),
@@ -684,6 +686,7 @@ export async function serverAddWorkOrderNote(input: {
 }
 
 export async function serverCreateAppointment(input: {
+  id?: string;
   vehicleId: string;
   customerId?: string | null;
   staffMemberId?: string | null;
@@ -876,6 +879,17 @@ export async function serverUpdateWorkOrderDetails(input: {
 }) {
   return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     updateWorkOrderDetails(prismaTxToSqlClient(tx), toActor(tenant), input),
+  );
+}
+
+export async function serverAddWorkOrderPhoto(input: {
+  workOrderId: string;
+  area?: string;
+  name: string;
+  dataUrl: string;
+}) {
+  return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
+    addWorkOrderPhoto(prismaTxToSqlClient(tx), toActor(tenant), input),
   );
 }
 

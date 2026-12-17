@@ -20,6 +20,7 @@ import { useDemo } from "@/components/app-shell/demo-provider";
 import { useOperations } from "@/components/modules/operations-store";
 import {
   allowedTransitions,
+  collectibleOpenBalance,
   money,
   nextActions,
   pendingApprovalAmount,
@@ -33,23 +34,36 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<WorkOrderStatus | "">("");
   const [checked, setChecked] = useState(false);
+  const [saving, setSaving] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const next = nextActions[order.status];
   const blocked = target === "IN_PROGRESS" && order.approval === "PENDING";
   const requiresCheck =
     target === "READY" || target === "DELIVERED" || target === "CANCELLED";
 
-  function handleTransition(status: WorkOrderStatus, event?: React.MouseEvent<HTMLButtonElement>) {
+  async function handleTransition(
+    status: WorkOrderStatus,
+    event?: React.MouseEvent<HTMLButtonElement>,
+  ) {
+    if (saving) return;
     // If transition requires safety confirmation or is blocked
-    const needsDialog = status === "READY" || status === "DELIVERED" || status === "CANCELLED" || (status === "IN_PROGRESS" && order.approval === "PENDING");
+    const needsDialog =
+      status === "READY" ||
+      status === "DELIVERED" ||
+      status === "CANCELLED" ||
+      (status === "IN_PROGRESS" && order.approval === "PENDING");
     if (needsDialog) {
       if (event) triggerRef.current = event.currentTarget;
       setTarget(status);
       setChecked(false);
       setOpen(true);
     } else {
-      // 1-touch instant transition
-      changeStatus(order.id, status);
+      setSaving(true);
+      try {
+        await changeStatus(order.id, status);
+      } finally {
+        setSaving(false);
+      }
     }
   }
 
@@ -69,13 +83,22 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
   return (
     <>
       <div className={compact ? "app-status-actions assigned-actions" : "app-status-actions ux-next-action"}>
-        {!compact && <span className="ux-next-label">{next ? "Sıradaki İşlem" : "İş tamamlandı"}</span>}
+        {!compact && (
+          <span className="ux-next-label">
+            {order.status === "CANCELLED"
+              ? "İptal Edildi"
+              : next
+                ? "Sıradaki İşlem"
+                : "İş tamamlandı"}
+          </span>
+        )}
         {order.status === "AWAITING_APPROVAL" && order.approval === "PENDING" ? (
           <RecordApproval order={order} compact={compact} />
         ) : next && (
           <Button
             className="app-next-action"
-            onClick={(event) => handleTransition(next.status, event)}
+            disabled={saving}
+            onClick={(event) => void handleTransition(next.status, event)}
           >
             {compact
               ? ({
@@ -104,7 +127,8 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
                   key={st}
                   type="button"
                   className="ux-status-quick-pill"
-                  onClick={(e) => handleTransition(st, e)}
+                  onClick={(e) => void handleTransition(st, e)}
+                  disabled={saving}
                   title={`Doğrudan ${statuses[st].label} durumuna geçir`}
                 >
                   {statuses[st].label}
@@ -180,8 +204,9 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
                   order={order}
                   compact
                   onApproved={() => {
-                    changeStatus(order.id, "IN_PROGRESS");
-                    setOpen(false);
+                    void changeStatus(order.id, "IN_PROGRESS").then((ok) => {
+                      if (ok) setOpen(false);
+                    });
                   }}
                 />
               </div>
@@ -196,23 +221,29 @@ export function StatusActions({ order, compact = false }: { order: WorkOrder; co
                 {target === "READY"
                   ? "Son kontrolün tamamlandığını doğruluyorum."
                   : target === "DELIVERED"
-                    ? `${money(order.total - order.paid)} açık bakiye ile teslimi onaylıyorum.`
+                    ? `${money(collectibleOpenBalance(order))} açık bakiye ile teslimi onaylıyorum.`
                     : "İşin iptal edileceğini; parça ve ödeme kayıtlarının korunacağını anladım."}
               </label>
             )}
           </div>
           <div className="app-dialog-actions">
             <DialogClose asChild>
-              <Button variant="outline">Vazgeç</Button>
+              <Button variant="outline" disabled={saving}>Vazgeç</Button>
             </DialogClose>
             <Button
-              disabled={!target || blocked || (requiresCheck && !checked)}
-              onClick={() => {
-                if (target) changeStatus(order.id, target);
-                setOpen(false);
+              disabled={saving || !target || blocked || (requiresCheck && !checked)}
+              onClick={async () => {
+                if (!target || saving) return;
+                setSaving(true);
+                try {
+                  const ok = await changeStatus(order.id, target);
+                  if (ok) setOpen(false);
+                } finally {
+                  setSaving(false);
+                }
               }}
             >
-              Durumu Güncelle <Check />
+              {saving ? "Kaydediliyor…" : "Durumu Güncelle"} <Check />
             </Button>
           </div>
         </DialogContent>
@@ -304,7 +335,7 @@ export function RecordApproval({
 }: {
   order: WorkOrder;
   compact?: boolean;
-  onApproved?: () => void;
+  onApproved?: () => void | Promise<void>;
 }) {
   const { recordApproval } = useDemo();
   const [channel, setChannel] = useState("Telefon");

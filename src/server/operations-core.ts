@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { DEFAULT_BRANCH_TIMEZONE, parseZonedDateTime } from "@/lib/timezone";
 import { AccessError, isUuid, type TenantSelection } from "./security";
 
 export type OperationalSqlClient = {
@@ -401,11 +402,37 @@ export async function updateWorkOrderStatus(
          completed_at = COALESCE($2::timestamptz, completed_at),
          version = version + 1,
          updated_at = now()
-     WHERE id = $3 AND organization_id = $4 AND branch_id = $5
+     WHERE id = $3
+       AND organization_id = $4
+       AND branch_id = $5
+       AND status <> $1
+       AND status NOT IN ('DELIVERED', 'CANCELLED')
      RETURNING id, vehicle_id, intake_kilometer, status`,
     [status, completedAt, input.workOrderId, actor.organizationId, actor.branchId],
   );
   if (!rows[0]) {
+    const current = await client.query<{
+      id: string;
+      vehicle_id: string;
+      intake_kilometer: number | null;
+      status: string;
+    }>(
+      `SELECT id, vehicle_id, intake_kilometer, status
+       FROM sanayipro.work_orders
+       WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+      [input.workOrderId, actor.organizationId, actor.branchId],
+    );
+    const existing = current.rows[0];
+    if (existing && existing.status === status) {
+      return { ...existing, deduplicated: true };
+    }
+    if (existing && (existing.status === "DELIVERED" || existing.status === "CANCELLED")) {
+      throw new AccessError(
+        "CONFLICT",
+        409,
+        "Tamamlanmış veya iptal edilmiş iş emrinin durumu değiştirilemez.",
+      );
+    }
     throw new AccessError("FORBIDDEN", 403, "İş emri durumu güncellenemedi.");
   }
 
@@ -512,13 +539,13 @@ export async function createAppointment(
   if (!isUuid(input.vehicleId)) {
     throw new AccessError("VALIDATION", 400, "Geçerli bir araç seçin.");
   }
-  const startMs = Date.parse(input.startsAt);
-  if (!Number.isFinite(startMs)) {
+  const startDate = parseZonedDateTime(input.startsAt, DEFAULT_BRANCH_TIMEZONE);
+  if (!startDate) {
     throw new AccessError("VALIDATION", 400, "Geçerli bir randevu tarihi seçin.");
   }
   const duration = Math.min(720, Math.max(15, Math.round(Number(input.durationMinutes) || 60)));
-  const startsAtIso = new Date(startMs).toISOString();
-  const endsAtIso = new Date(startMs + duration * 60_000).toISOString();
+  const startsAtIso = startDate.toISOString();
+  const endsAtIso = new Date(startDate.getTime() + duration * 60_000).toISOString();
   const serviceNote = cleanText(input.serviceNote, 500);
   if (!serviceNote) {
     throw new AccessError("VALIDATION", 400, "Randevu açıklaması girin.");
@@ -595,8 +622,8 @@ export async function moveAppointment(
   if (!isUuid(input.appointmentId)) {
     throw new AccessError("VALIDATION", 400, "Geçerli bir randevu seçin.");
   }
-  const startMs = Date.parse(input.startsAt);
-  if (!Number.isFinite(startMs)) {
+  const startDate = parseZonedDateTime(input.startsAt, DEFAULT_BRANCH_TIMEZONE);
+  if (!startDate) {
     throw new AccessError("VALIDATION", 400, "Geçerli bir randevu saati seçin.");
   }
   const existing = await client.query<{
@@ -618,8 +645,8 @@ export async function moveAppointment(
     input.durationMinutes && input.durationMinutes >= 15
       ? Math.round(input.durationMinutes)
       : existing.rows[0].duration_minutes;
-  const startsAtIso = new Date(startMs).toISOString();
-  const endsAtIso = new Date(startMs + duration * 60_000).toISOString();
+  const startsAtIso = startDate.toISOString();
+  const endsAtIso = new Date(startDate.getTime() + duration * 60_000).toISOString();
   const nextStaffId =
     input.staffMemberId !== undefined
       ? input.staffMemberId && isUuid(input.staffMemberId)
@@ -675,7 +702,10 @@ export async function moveAppointment(
       duration,
       nextStaffId,
       cleanText(input.status || existing.rows[0].status, 40),
-      cleanText(input.serviceNote || existing.rows[0].service_note, 500),
+      cleanText(
+        input.serviceNote !== undefined ? input.serviceNote : existing.rows[0].service_note,
+        500,
+      ),
       input.appointmentId,
       actor.organizationId,
       actor.branchId,
@@ -774,6 +804,18 @@ export async function useInventoryPartOnWorkOrder(
   const quantity = Math.round(Number(input.quantity));
   if (!Number.isInteger(quantity) || quantity <= 0) {
     throw new AccessError("VALIDATION", 400, "Parça kullanım adedi pozitif tam sayı olmalıdır.");
+  }
+
+  const orderStatusCheck = await client.query<{ status: string }>(
+    `SELECT status FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  if (!orderStatusCheck.rows[0]) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (orderStatusCheck.rows[0].status === "CANCELLED") {
+    throw new AccessError("CONFLICT", 409, "İptal edilmiş iş emrine parça eklenemez.");
   }
 
   // Atomic stock decrement with concurrency-safe guard (stock_qty >= quantity)
@@ -907,6 +949,17 @@ export async function addWorkOrderLabor(
     throw new AccessError("VALIDATION", 400, "Geçerli işçilik bilgisi girin.");
   }
   const totalPrice = Math.round(hours * hourlyRate * 100) / 100;
+  const laborOrderCheck = await client.query<{ status: string }>(
+    `SELECT status FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  if (!laborOrderCheck.rows[0]) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (laborOrderCheck.rows[0].status === "CANCELLED") {
+    throw new AccessError("CONFLICT", 409, "İptal edilmiş iş emrine işçilik eklenemez.");
+  }
   const laborId = randomUUID();
   await client.query(
     `INSERT INTO sanayipro.work_order_labor_items
@@ -972,6 +1025,95 @@ export async function recordPayment(
     throw new AccessError("VALIDATION", 400, "Tahsilat tutarı 0'dan büyük olmalıdır.");
   }
 
+  const orderMeta = await client.query<{
+    id: string;
+    status: string;
+    approval_status: string;
+    grand_total: string;
+    paid_amount: string;
+    latest_quote_status: string | null;
+    approved_quote_total: string;
+    quote_item_count: string;
+  }>(
+    `SELECT
+       wo.id,
+       wo.status,
+       wo.approval_status,
+       wo.grand_total::text,
+       wo.paid_amount::text,
+       q.status AS latest_quote_status,
+       COALESCE((
+         SELECT SUM(qi.total_price)
+         FROM sanayipro.quote_items qi
+         WHERE qi.quote_id = q.id
+           AND qi.organization_id = wo.organization_id
+           AND COALESCE(qi.status, 'PENDING') = 'APPROVED'
+       ), 0)::text AS approved_quote_total,
+       COALESCE((
+         SELECT COUNT(*)
+         FROM sanayipro.quote_items qi
+         WHERE qi.quote_id = q.id
+           AND qi.organization_id = wo.organization_id
+       ), 0)::text AS quote_item_count
+     FROM sanayipro.work_orders wo
+     LEFT JOIN LATERAL (
+       SELECT id, status
+       FROM sanayipro.quotes
+       WHERE work_order_id = wo.id
+         AND organization_id = wo.organization_id
+         AND branch_id = wo.branch_id
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) q ON true
+     WHERE wo.id = $1
+       AND wo.organization_id = $2
+       AND wo.branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  const meta = orderMeta.rows[0];
+  if (!meta) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (meta.status === "CANCELLED") {
+    throw new AccessError("CONFLICT", 409, "İptal edilmiş iş emri için tahsilat alınamaz.");
+  }
+  const grandTotal = Number(meta.grand_total);
+  const quoteItemCount = Number(meta.quote_item_count);
+  const approvedQuoteTotal = Number(meta.approved_quote_total);
+  const qStatus =
+    meta.latest_quote_status ||
+    (meta.approval_status === "APPROVED" ? "APPROVED" : "DRAFT");
+  let collectibleTotal = 0;
+  if (qStatus === "REJECTED") {
+    collectibleTotal = 0;
+  } else if (quoteItemCount > 0) {
+    if (approvedQuoteTotal <= 0) {
+      collectibleTotal = 0;
+    } else if (
+      qStatus === "PARTIALLY_APPROVED" ||
+      qStatus === "DRAFT" ||
+      qStatus === "PENDING_APPROVAL" ||
+      meta.approval_status !== "APPROVED"
+    ) {
+      collectibleTotal = approvedQuoteTotal;
+    } else {
+      collectibleTotal = grandTotal > 0 ? grandTotal : approvedQuoteTotal;
+    }
+  } else if (
+    meta.approval_status === "APPROVED" &&
+    (qStatus === "APPROVED" || qStatus === "PARTIALLY_APPROVED")
+  ) {
+    collectibleTotal = grandTotal;
+  }
+  collectibleTotal = Math.max(0, Math.round(collectibleTotal * 100) / 100);
+  if (collectibleTotal <= 0) {
+    throw new AccessError(
+      "CONFLICT",
+      409,
+      "Taslak, onay bekleyen veya reddedilmiş iş emri için tahsilat alınamaz.",
+    );
+  }
+
   // Atomic balance check & increment on work_orders
   const updatedOrder = await client.query<{
     id: string;
@@ -987,9 +1129,10 @@ export async function recordPayment(
        AND organization_id = $3
        AND branch_id = $4
        AND status <> 'CANCELLED'
+       AND (paid_amount + $1) <= $5
        AND (paid_amount + $1) <= grand_total
      RETURNING id, customer_id, grand_total::text, paid_amount::text`,
-    [amount, input.workOrderId, actor.organizationId, actor.branchId],
+    [amount, input.workOrderId, actor.organizationId, actor.branchId, collectibleTotal],
   );
   if (!updatedOrder.rows[0]) {
     throw new AccessError(
@@ -1473,6 +1616,152 @@ export async function updateWorkOrderDetails(
   return rows[0];
 }
 
+export async function addWorkOrderPhoto(
+  client: OperationalSqlClient,
+  actor: OperationalActor,
+  input: {
+    workOrderId: string;
+    area?: string;
+    name: string;
+    dataUrl: string;
+  },
+) {
+  if (!isUuid(input.workOrderId)) {
+    throw new AccessError("VALIDATION", 400, "Geçerli bir iş emri seçin.");
+  }
+  if (
+    typeof input.dataUrl !== "string" ||
+    !/^data:image\/(jpeg|png|webp);base64,/i.test(input.dataUrl) ||
+    input.dataUrl.length > 480_000
+  ) {
+    throw new AccessError(
+      "VALIDATION",
+      400,
+      "Fotoğraf formatı geçersiz veya boyut sınırı aşıldı.",
+    );
+  }
+
+  const orderRes = await client.query<{
+    id: string;
+    status: string;
+    intake_checklist_json: Record<string, unknown> | null;
+  }>(
+    `SELECT id, status, intake_checklist_json
+     FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3
+     FOR UPDATE`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  const existing = orderRes.rows[0];
+  if (!existing) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (existing.status === "CANCELLED") {
+    throw new AccessError(
+      "CONFLICT",
+      409,
+      "İptal edilmiş iş emrine fotoğraf eklenemez.",
+    );
+  }
+
+  const rawJson = existing.intake_checklist_json;
+  let checklistObj: Record<string, unknown> = {};
+  let baseJson: Record<string, unknown> = {};
+  if (rawJson && typeof rawJson === "object") {
+    if ("checklist" in rawJson && rawJson.checklist && typeof rawJson.checklist === "object") {
+      baseJson = { ...rawJson };
+      checklistObj = rawJson.checklist as Record<string, unknown>;
+    } else {
+      checklistObj = { ...rawJson };
+      baseJson = {
+        checklist: checklistObj,
+        damage: "",
+        keyCount: 1,
+        leftItems: "",
+        photos: [],
+      };
+    }
+  } else {
+    baseJson = {
+      checklist: {},
+      damage: "",
+      keyCount: 1,
+      leftItems: "",
+      photos: [],
+    };
+  }
+
+  const existingPhotos = Array.isArray(baseJson.photos)
+    ? baseJson.photos.filter(
+        (p): p is { area: string; name: string; dataUrl: string } =>
+          Boolean(p) &&
+          typeof p === "object" &&
+          typeof (p as { area?: unknown }).area === "string" &&
+          typeof (p as { name?: unknown }).name === "string" &&
+          typeof (p as { dataUrl?: unknown }).dataUrl === "string",
+      )
+    : [];
+
+  if (existingPhotos.length >= 12) {
+    throw new AccessError(
+      "VALIDATION",
+      400,
+      "Bir iş emrine en fazla 12 fotoğraf ekleyebilirsiniz.",
+    );
+  }
+
+  const photo = {
+    area: cleanText(input.area || `İşlem ${existingPhotos.length + 1}`, 60) || `İşlem ${existingPhotos.length + 1}`,
+    name: cleanText(input.name || "foto.jpg", 120) || "foto.jpg",
+    dataUrl: input.dataUrl,
+  };
+  const nextPhotos = [...existingPhotos, photo];
+  const nextJson: Record<string, unknown> = {
+    ...baseJson,
+    checklist: checklistObj,
+    photos: nextPhotos,
+  };
+
+  await client.query(
+    `UPDATE sanayipro.work_orders
+     SET intake_checklist_json = $1::jsonb,
+         version = version + 1,
+         updated_at = now()
+     WHERE id = $2 AND organization_id = $3 AND branch_id = $4`,
+    [
+      JSON.stringify(nextJson),
+      input.workOrderId,
+      actor.organizationId,
+      actor.branchId,
+    ],
+  );
+
+  const timelineId = randomUUID();
+  const description = `İş emri fotoğrafı eklendi (${photo.area})`;
+  await client.query(
+    `INSERT INTO sanayipro.work_order_timelines
+       (id, organization_id, branch_id, work_order_id, actor_user_id, actor_name, event_type, description)
+     VALUES ($1, $2, $3, $4, $5, $6, 'PHOTO_ADDED', $7)`,
+    [
+      timelineId,
+      actor.organizationId,
+      actor.branchId,
+      input.workOrderId,
+      actor.userId,
+      actor.actorName || "Servis Personeli",
+      description,
+    ],
+  );
+
+  return {
+    workOrderId: input.workOrderId,
+    photo,
+    photoCount: nextPhotos.length,
+    timelineId,
+    description,
+  };
+}
+
 export async function addWorkOrderQuoteItem(
   client: OperationalSqlClient,
   actor: OperationalActor,
@@ -1503,15 +1792,19 @@ export async function addWorkOrderQuoteItem(
 
   const orderCheck = await client.query<{
     id: string;
+    status: string;
     customer_id: string;
     vehicle_id: string;
   }>(
-    `SELECT id, customer_id, vehicle_id FROM sanayipro.work_orders
+    `SELECT id, status, customer_id, vehicle_id FROM sanayipro.work_orders
      WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
     [input.workOrderId, actor.organizationId, actor.branchId],
   );
   if (!orderCheck.rows[0]) {
     throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (orderCheck.rows[0].status === "CANCELLED") {
+    throw new AccessError("CONFLICT", 409, "İptal edilmiş iş emrine teklif kalemi eklenemez.");
   }
 
   const existingQuote = await client.query<{ id: string }>(
@@ -1622,52 +1915,90 @@ export async function updateWorkOrderQuoteStatus(
   const status = cleanText(input.status, 40);
   const channel = cleanText(input.channel || "Telefon", 40);
 
+  const orderCheck = await client.query<{
+    id: string;
+    status: string;
+    customer_id: string;
+    vehicle_id: string;
+  }>(
+    `SELECT id, status, customer_id, vehicle_id FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  if (!orderCheck.rows[0]) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (orderCheck.rows[0].status === "CANCELLED") {
+    throw new AccessError("CONFLICT", 409, "İptal edilmiş iş emrine teklif kalemi eklenemez.");
+  }
+
   const existingQuote = await client.query<{ id: string }>(
     `SELECT id FROM sanayipro.quotes
      WHERE work_order_id = $1 AND organization_id = $2 AND branch_id = $3
      ORDER BY created_at DESC LIMIT 1`,
     [input.workOrderId, actor.organizationId, actor.branchId],
   );
-  const quoteId = existingQuote.rows[0]?.id;
-  let approvedDelta = 0;
-
-  if (quoteId) {
-    const items = await client.query<{ id: string; title: string; total_price: string }>(
-      `SELECT id, title, total_price::text FROM sanayipro.quote_items
-       WHERE quote_id = $1 AND organization_id = $2`,
-      [quoteId, actor.organizationId],
-    );
-
-    for (const item of items.rows) {
-      let parsed: Record<string, unknown> = {};
-      try {
-        parsed = JSON.parse(item.title) as Record<string, unknown>;
-      } catch {
-        parsed = { operation: item.title, status: "PENDING" };
-      }
-      if (status === "APPROVED" && parsed.status !== "APPROVED") {
-        approvedDelta += Number(item.total_price);
-        parsed.status = "APPROVED";
-      } else if (status === "REJECTED") {
-        parsed.status = "REJECTED";
-      }
-      const nextItemStatus = String(parsed.status || "PENDING");
-      await client.query(
-        `UPDATE sanayipro.quote_items
-         SET title = $1, status = $2
-         WHERE id = $3 AND organization_id = $4`,
-        [JSON.stringify(parsed), nextItemStatus, item.id, actor.organizationId],
-      );
-    }
-
+  let quoteId = existingQuote.rows[0]?.id;
+  if (!quoteId) {
+    quoteId = randomUUID();
+    const quoteNumber = `QT-${new Date().getUTCFullYear()}-${quoteId.slice(0, 6).toUpperCase()}`;
     await client.query(
-      `UPDATE sanayipro.quotes
-       SET status = $1,
-           updated_at = now()
-       WHERE id = $2 AND organization_id = $3`,
-      [status, quoteId, actor.organizationId],
+      `INSERT INTO sanayipro.quotes
+         (id, organization_id, branch_id, work_order_id, customer_id, vehicle_id, quote_number, status, subtotal_amount, total_amount)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, 0)`,
+      [
+        quoteId,
+        actor.organizationId,
+        actor.branchId,
+        input.workOrderId,
+        orderCheck.rows[0].customer_id,
+        orderCheck.rows[0].vehicle_id,
+        quoteNumber,
+        status,
+      ],
     );
   }
+  let approvedDelta = 0;
+
+  const items = await client.query<{ id: string; title: string; total_price: string }>(
+    `SELECT id, title, total_price::text FROM sanayipro.quote_items
+     WHERE quote_id = $1 AND organization_id = $2`,
+    [quoteId, actor.organizationId],
+  );
+
+  for (const item of items.rows) {
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(item.title) as Record<string, unknown>;
+    } catch {
+      parsed = { operation: item.title, status: "PENDING" };
+    }
+    const prevStatus = String(parsed.status || "PENDING");
+    if (status === "APPROVED" && prevStatus !== "APPROVED") {
+      approvedDelta += Number(item.total_price);
+      parsed.status = "APPROVED";
+    } else if (status === "REJECTED") {
+      if (prevStatus === "APPROVED") {
+        approvedDelta -= Number(item.total_price);
+      }
+      parsed.status = "REJECTED";
+    }
+    const nextItemStatus = String(parsed.status || "PENDING");
+    await client.query(
+      `UPDATE sanayipro.quote_items
+       SET title = $1, status = $2
+       WHERE id = $3 AND organization_id = $4`,
+      [JSON.stringify(parsed), nextItemStatus, item.id, actor.organizationId],
+    );
+  }
+
+  await client.query(
+    `UPDATE sanayipro.quotes
+     SET status = $1,
+         updated_at = now()
+     WHERE id = $2 AND organization_id = $3`,
+    [status, quoteId, actor.organizationId],
+  );
 
   const approvalStatus =
     status === "APPROVED" || status === "PARTIALLY_APPROVED" ? "APPROVED" : "PENDING";
@@ -1679,8 +2010,8 @@ export async function updateWorkOrderQuoteStatus(
   }>(
     `UPDATE sanayipro.work_orders
      SET approval_status = $1,
-         labor_total = labor_total + $2,
-         grand_total = grand_total + $2,
+         labor_total = GREATEST(0, labor_total + $2),
+         grand_total = GREATEST(0, grand_total + $2),
          version = version + 1,
          updated_at = now()
      WHERE id = $3 AND organization_id = $4 AND branch_id = $5
@@ -1762,15 +2093,53 @@ export async function toggleWorkOrderQuoteItemStatus(
     [JSON.stringify(parsed), input.nextStatus, input.quoteItemId, actor.organizationId],
   );
 
+  const quoteItems = await client.query<{ title: string; status: string }>(
+    `SELECT title, status FROM sanayipro.quote_items
+     WHERE quote_id = $1 AND organization_id = $2`,
+    [itemRow.rows[0].quote_id, actor.organizationId],
+  );
+  let approvedCount = 0;
+  let rejectedCount = 0;
+  let pendingCount = 0;
+  for (const row of quoteItems.rows) {
+    let rowStatus = row.status;
+    try {
+      const p = JSON.parse(row.title) as Record<string, unknown>;
+      if (typeof p.status === "string") rowStatus = p.status;
+    } catch {
+      // ignore non-JSON titles
+    }
+    if (rowStatus === "APPROVED") approvedCount += 1;
+    else if (rowStatus === "REJECTED") rejectedCount += 1;
+    else pendingCount += 1;
+  }
+  const derivedQuoteStatus =
+    pendingCount === 0 && approvedCount > 0 && rejectedCount === 0
+      ? "APPROVED"
+      : approvedCount > 0
+        ? "PARTIALLY_APPROVED"
+        : quoteItems.rows.length > 0 && rejectedCount === quoteItems.rows.length
+          ? "REJECTED"
+          : "PENDING_APPROVAL";
+  const nextApprovalStatus = approvedCount > 0 ? "APPROVED" : "PENDING";
+
+  await client.query(
+    `UPDATE sanayipro.quotes
+     SET status = $1,
+         updated_at = now()
+     WHERE id = $2 AND organization_id = $3`,
+    [derivedQuoteStatus, itemRow.rows[0].quote_id, actor.organizationId],
+  );
+
   await client.query(
     `UPDATE sanayipro.work_orders
      SET labor_total = GREATEST(0, labor_total + $1),
          grand_total = GREATEST(0, grand_total + $1),
-         approval_status = CASE WHEN $2 = 'APPROVED' THEN 'APPROVED' ELSE approval_status END,
+         approval_status = $2,
          version = version + 1,
          updated_at = now()
      WHERE id = $3 AND organization_id = $4 AND branch_id = $5`,
-    [delta, input.nextStatus, input.workOrderId, actor.organizationId, actor.branchId],
+    [delta, nextApprovalStatus, input.workOrderId, actor.organizationId, actor.branchId],
   );
 
   return { quoteItemId: input.quoteItemId, status: input.nextStatus, delta };
@@ -1796,6 +2165,21 @@ export async function createWorkOrderPartRequest(
   const quantity = Math.max(1, Math.round(Number(input.quantity || 1)));
   if (!partName) {
     throw new AccessError("VALIDATION", 400, "Parça adı zorunludur.");
+  }
+  const orderCheck = await client.query<{ status: string }>(
+    `SELECT status FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  if (!orderCheck.rows[0]) {
+    throw new AccessError("NOT_FOUND", 404, "İş emri bulunamadı.");
+  }
+  if (orderCheck.rows[0].status === "CANCELLED") {
+    throw new AccessError(
+      "CONFLICT",
+      409,
+      "İptal edilmiş iş emri için yeni parça talebi oluşturulamaz.",
+    );
   }
   const requestId = input.id && isUuid(input.id) ? input.id : randomUUID();
   const { rows } = await client.query<{
@@ -1855,6 +2239,18 @@ export async function updateWorkOrderPartRequestStatus(
     throw new AccessError("VALIDATION", 400, "Geçerli iş emri ve parça talebi seçin.");
   }
   const status = cleanText(input.status, 32);
+  const orderCheck = await client.query<{ status: string }>(
+    `SELECT status FROM sanayipro.work_orders
+     WHERE id = $1 AND organization_id = $2 AND branch_id = $3`,
+    [input.workOrderId, actor.organizationId, actor.branchId],
+  );
+  if (orderCheck.rows[0]?.status === "CANCELLED") {
+    throw new AccessError(
+      "CONFLICT",
+      409,
+      "İptal edilmiş iş emrindeki parça talebi değiştirilemez.",
+    );
+  }
   const { rows } = await client.query<{
     id: string;
     part_name: string;

@@ -181,6 +181,7 @@ export type WorkOrder = {
   completedAt?: string;
   intake?: IntakeDetails;
   id: string;
+  orderNumber?: string;
   vehicleId: string;
   customerId: string;
   branchId: BranchId;
@@ -974,6 +975,15 @@ export function nowDateTimeLabel(date: Date = new Date()) {
   return `${istanbulLongDateFormatter.format(date)} · ${istanbulTimeFormatter.format(date)}`;
 }
 
+export function workOrderRef(
+  order: Pick<WorkOrder, "id" | "orderNumber">,
+): string {
+  const raw = (order.orderNumber ?? "").trim();
+  if (raw) return raw.startsWith("#") ? raw : `#${raw}`;
+  if (order.id.toUpperCase().startsWith("WO-")) return `#${order.id}`;
+  return `#WO-${order.id.slice(0, 8).toUpperCase()}`;
+}
+
 export function effectiveQuoteStatus(order: WorkOrder): QuoteStatus {
   if (order.quoteStatus) return order.quoteStatus;
   if (order.quoteRevision === 0 && !(order.quoteItems?.length ?? 0)) {
@@ -982,21 +992,192 @@ export function effectiveQuoteStatus(order: WorkOrder): QuoteStatus {
   return order.approval === "APPROVED" ? "APPROVED" : "PENDING_APPROVAL";
 }
 
+export function collectibleOrderTotal(order: WorkOrder): number {
+  if (order.status === "CANCELLED") return 0;
+  const qStatus = effectiveQuoteStatus(order);
+  const items = order.quoteItems ?? [];
+
+  if (qStatus === "REJECTED") {
+    return 0;
+  }
+
+  if (items.length > 0) {
+    const approvedItemsSum =
+      Math.round(
+        items
+          .filter((item) => item.status === "APPROVED")
+          .reduce((sum, item) => sum + item.total, 0) * 100,
+      ) / 100;
+
+    if (approvedItemsSum === 0) {
+      return 0;
+    }
+
+    if (
+      qStatus === "PARTIALLY_APPROVED" ||
+      qStatus === "DRAFT" ||
+      qStatus === "PENDING_APPROVAL" ||
+      order.approval !== "APPROVED"
+    ) {
+      return approvedItemsSum;
+    }
+
+    return Math.max(
+      0,
+      Math.round((order.total > 0 ? order.total : approvedItemsSum) * 100) / 100,
+    );
+  }
+
+  if (
+    order.approval !== "APPROVED" ||
+    qStatus === "DRAFT" ||
+    qStatus === "PENDING_APPROVAL"
+  ) {
+    return 0;
+  }
+
+  return Math.max(0, Math.round(order.total * 100) / 100);
+}
+
+export function collectibleOpenBalance(order: WorkOrder): number {
+  if (order.status === "CANCELLED") return 0;
+  return Math.max(
+    0,
+    Math.round((collectibleOrderTotal(order) - order.paid) * 100) / 100,
+  );
+}
+
 export function pendingApprovalAmount(order: WorkOrder): number {
+  if (order.status === "CANCELLED") return 0;
+  const qStatus = effectiveQuoteStatus(order);
+  if (qStatus === "REJECTED") return 0;
   const items = order.quoteItems ?? [];
   if (items.length > 0) {
     const pendingItemsTotal = items
       .filter((item) => item.status === "PENDING")
       .reduce((sum, item) => sum + item.total, 0);
-    if (pendingItemsTotal > 0) return Math.round(pendingItemsTotal * 100) / 100;
+    return Math.round(pendingItemsTotal * 100) / 100;
   }
-  const qStatus = effectiveQuoteStatus(order);
   if (
     order.approval === "PENDING" ||
     qStatus === "PENDING_APPROVAL" ||
     qStatus === "DRAFT"
   ) {
-    return order.total;
+    return Math.max(0, Math.round(order.total * 100) / 100);
   }
   return 0;
+}
+
+export function hasPendingQuoteApproval(order: WorkOrder): boolean {
+  if (order.status === "CANCELLED" || order.status === "DELIVERED") {
+    return false;
+  }
+  return (
+    order.status === "AWAITING_APPROVAL" ||
+    pendingApprovalAmount(order) > 0 ||
+    (effectiveQuoteStatus(order) === "PENDING_APPROVAL" &&
+      order.approval === "PENDING")
+  );
+}
+
+export function paymentStatusSummary(order: WorkOrder): {
+  label: string;
+  inlineSuffix: string;
+  tone: "due" | "paid" | "pending" | "neutral";
+} {
+  if (order.status === "CANCELLED") {
+    return order.paid > 0
+      ? {
+          label: `İptal · ${money(order.paid)} tahsil`,
+          inlineSuffix: ` (İptal · ${money(order.paid)} tahsil)`,
+          tone: "neutral",
+        }
+      : {
+          label: "Tutar yok",
+          inlineSuffix: " (İptal · Tutar yok)",
+          tone: "neutral",
+        };
+  }
+  const remaining = collectibleOpenBalance(order);
+  if (remaining > 0) {
+    return {
+      label: `${money(remaining)} Açık`,
+      inlineSuffix: ` (${money(remaining)} açık)`,
+      tone: "due",
+    };
+  }
+  const pending = pendingApprovalAmount(order);
+  if (pending > 0) {
+    return {
+      label: "Onay Bekliyor",
+      inlineSuffix: " (Onay bekliyor)",
+      tone: "pending",
+    };
+  }
+  const confirmedTotal = collectibleOrderTotal(order);
+  if (confirmedTotal === 0 && order.paid === 0) {
+    return {
+      label: "Tutar yok",
+      inlineSuffix: " (Tutar yok)",
+      tone: "neutral",
+    };
+  }
+  return {
+    label: "Tahsil Edildi",
+    inlineSuffix: " (Ödendi)",
+    tone: "paid",
+  };
+}
+
+export function countVehicleCompletedHistory(
+  vehicle: Pick<Vehicle, "id" | "lastService">,
+  vehicleOrders: readonly WorkOrder[],
+  isDemoMode = false,
+): number {
+  const deliveredCount = vehicleOrders.filter(
+    (o) => o.status === "DELIVERED",
+  ).length;
+  const demoPrior = isDemoMode && vehicle.id === "v1" ? 2 : 0;
+  const externalLastService =
+    vehicle.lastService &&
+    deliveredCount === 0 &&
+    vehicle.lastService.title !== "Servis Kaydı"
+      ? 1
+      : 0;
+  return deliveredCount + externalLastService + demoPrior;
+}
+
+export function countVehicleVisits(
+  vehicle: Pick<Vehicle, "id" | "lastService">,
+  vehicleOrders: readonly WorkOrder[],
+  isDemoMode = false,
+): number {
+  const nonCancelled = vehicleOrders.filter((o) => o.status !== "CANCELLED");
+  const deliveredCount = nonCancelled.filter(
+    (o) => o.status === "DELIVERED",
+  ).length;
+  const demoPrior = isDemoMode && vehicle.id === "v1" ? 2 : 0;
+  const externalLastService =
+    vehicle.lastService &&
+    deliveredCount === 0 &&
+    vehicle.lastService.title !== "Servis Kaydı"
+      ? 1
+      : 0;
+  return nonCancelled.length + externalLastService + demoPrior;
+}
+
+export function formatVehicleMakeModel(
+  brand?: string | null,
+  model?: string | null,
+): string {
+  const b = (brand ?? "").replace(/\s+/g, " ").trim();
+  const m = (model ?? "").replace(/\s+/g, " ").trim();
+  if (!b || b === "Belirtilmedi") return m;
+  if (!m) return b;
+  const lowerB = b.toLocaleLowerCase("tr");
+  const lowerM = m.toLocaleLowerCase("tr");
+  if (lowerM === lowerB || lowerM.startsWith(`${lowerB} `)) {
+    return m;
+  }
+  return `${b} ${m}`;
 }

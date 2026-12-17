@@ -23,10 +23,14 @@ import {
   branches,
   CURRENT_USER,
   deliveryLabel,
+  hasPendingQuoteApproval,
   isActive,
   isOverdue,
+  money,
   normalizeSearch,
+  pendingApprovalAmount,
   statuses,
+  workOrderRef,
   type WorkOrder,
   type WorkOrderStatus,
 } from "@/lib/demo-data";
@@ -35,7 +39,7 @@ type QuickFilter = "all" | "mine" | "approval" | "parts" | "ready" | "late";
 const quickFilters: readonly { key: QuickFilter; label: string }[] = [
   { key: "all", label: "Aktif İşler" },
   { key: "mine", label: "Bana Atananlar" },
-  { key: "approval", label: "Onay Bekleyen" },
+  { key: "approval", label: "Teklif Onayı Bekleyen" },
   { key: "parts", label: "Parça Bekleyen" },
   { key: "ready", label: "Hazır" },
   { key: "late", label: "Geciken" },
@@ -44,7 +48,7 @@ function quickMatches(order: WorkOrder, quick: QuickFilter) {
   return (
     quick === "all" ||
     (quick === "mine" && order.assigneeIds.includes(CURRENT_USER.id)) ||
-    (quick === "approval" && order.status === "AWAITING_APPROVAL") ||
+    (quick === "approval" && hasPendingQuoteApproval(order)) ||
     (quick === "parts" && order.status === "WAITING_PARTS") ||
     (quick === "ready" && order.status === "READY") ||
     (quick === "late" && isOverdue(order))
@@ -91,7 +95,7 @@ export function WorkOrdersList({
       if (queryToken) {
         const v = vehicleFor(order);
         const c = customerFor(order);
-        const combined = `${order.id}${v.plate}${v.model}${c.name}`;
+        const combined = `${order.id}${workOrderRef(order)}${v.plate}${v.model}${c.name}`;
         if (!normalizeSearch(combined).includes(queryToken)) return false;
       }
       return true;
@@ -420,7 +424,7 @@ function OrdersTable({ orders }: { orders: readonly WorkOrder[] }) {
                           : undefined
                     }
                   >
-                    {order.id}
+                    {workOrderRef(order)}
                   </Link>
                 </td>
                 <td data-label="Araç">
@@ -434,6 +438,15 @@ function OrdersTable({ orders }: { orders: readonly WorkOrder[] }) {
                 <td data-label="Müşteri">{customerFor(order).name}</td>
                 <td data-label="Durum">
                   <StatusBadge status={order.status} short />
+                  {hasPendingQuoteApproval(order) &&
+                    order.status !== "AWAITING_APPROVAL" && (
+                      <span className="app-table-subtext">
+                        Teklif Onayı Bekliyor
+                        {pendingApprovalAmount(order) > 0
+                          ? ` (${money(pendingApprovalAmount(order))})`
+                          : ""}
+                      </span>
+                    )}
                 </td>
                 <td data-label="Ana Usta">
                   {technicianFor(order.technicianId).name}
@@ -476,7 +489,7 @@ function OrdersTable({ orders }: { orders: readonly WorkOrder[] }) {
             className="app-mobile-order"
           >
             <div>
-              <span>{order.id}</span>
+              <span>{workOrderRef(order)}</span>
               <ChevronRight size={16} />
             </div>
             <div>

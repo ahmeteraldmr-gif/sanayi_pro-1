@@ -21,12 +21,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  collectibleOpenBalance,
   formatPlate,
   isActive,
   money,
   normalizeSearch,
   number,
   defaultAppointmentTime,
+  workOrderRef,
   type Customer,
   type IntakePhoto,
   type Vehicle,
@@ -717,7 +719,7 @@ export function QuickFlowDrawer({
               </button>
               {!demo.currentUser.isTechnician &&
                 activeOrder &&
-                activeOrder.total > activeOrder.paid && (
+                collectibleOpenBalance(activeOrder) > 0 && (
                   <button
                     type="button"
                     className={activeTab === "payment" ? "is-active" : ""}
@@ -726,7 +728,7 @@ export function QuickFlowDrawer({
                       setDrawerError("");
                     }}
                   >
-                    <Wallet size={15} /> Tahsilat ({money(activeOrder.total - activeOrder.paid)})
+                    <Wallet size={15} /> Tahsilat ({money(collectibleOpenBalance(activeOrder))})
                   </button>
                 )}
             </div>
@@ -1141,8 +1143,8 @@ export function QuickFlowDrawer({
           activeOrder && (
             <form onSubmit={handlePaymentSubmit} className="ux-drawer-form-flow">
               <div className="ux-balance-callout">
-                <span>İş Emri #{activeOrder.id} Açık Bakiye</span>
-                <strong>{money(activeOrder.total - activeOrder.paid)}</strong>
+                <span>İş Emri {workOrderRef(activeOrder)} Açık Bakiye</span>
+                <strong>{money(collectibleOpenBalance(activeOrder))}</strong>
               </div>
               <div className="ux-drawer-field-group">
                 <label className="ux-drawer-field-label">Tahsilat Tutarı (₺)</label>
@@ -1150,9 +1152,9 @@ export function QuickFlowDrawer({
                   type="number"
                   step="0.01"
                   min="0.01"
-                  max={activeOrder.total - activeOrder.paid}
+                  max={collectibleOpenBalance(activeOrder)}
                   required
-                  defaultValue={activeOrder.total - activeOrder.paid}
+                  defaultValue={collectibleOpenBalance(activeOrder)}
                   onChange={(e) => setPaymentAmount(e.target.value)}
                   className="ux-drawer-large-input"
                 />

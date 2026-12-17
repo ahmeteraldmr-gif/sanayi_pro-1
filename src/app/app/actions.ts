@@ -5,6 +5,7 @@ import {
   loadTenantWorkspaceSnapshot,
   serverAddWorkOrderLabor,
   serverAddWorkOrderNote,
+  serverAddWorkOrderPhoto,
   serverAddWorkOrderQuoteItem,
   serverAdjustInventoryStock,
   serverAssignTechnician,
@@ -202,6 +203,7 @@ export async function persistWorkOrderNoteAction(input: {
 }
 
 export async function persistAppointmentAction(input: {
+  id?: string;
   vehicleId: string;
   customerId?: string | null;
   staffMemberId?: string | null;
@@ -396,6 +398,17 @@ export async function persistUpdateWorkOrderDetailsAction(input: {
 }) {
   return runAuthorizedAction("work_order.update", () =>
     serverUpdateWorkOrderDetails(input),
+  );
+}
+
+export async function persistAddWorkOrderPhotoAction(input: {
+  workOrderId: string;
+  area?: string;
+  name: string;
+  dataUrl: string;
+}) {
+  return runAuthorizedAction("work_order.add_photo", () =>
+    serverAddWorkOrderPhoto(input),
   );
 }
 

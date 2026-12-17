@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  collectibleOpenBalance,
   demoAlerts,
   isActive,
   money,
@@ -30,6 +31,12 @@ import {
   statuses,
   type WorkOrderStatus,
 } from "@/lib/demo-data";
+import {
+  DEFAULT_BRANCH_TIMEZONE,
+  formatDateTimeInZone,
+  getTodayDateStrInZone,
+  getZonedParts,
+} from "@/lib/timezone";
 import { useDemo } from "@/components/app-shell/demo-provider";
 import { useState, useMemo } from "react";
 import dynamic from "next/dynamic";
@@ -110,7 +117,7 @@ export function Dashboard() {
             p.at.slice(0, 10) === todayStr,
         )
         .reduce((n, p) => n + p.amount, 0),
-      balance: scoped.reduce((n, o) => n + o.total - o.paid, 0),
+      balance: scoped.reduce((n, o) => n + collectibleOpenBalance(o), 0),
       revenue: scoped.filter((o) => o.status === "DELIVERED").reduce((n, o) => n + o.total, 0),
     };
   }, [scoped, payments]);
@@ -483,42 +490,77 @@ export function Dashboard() {
           </form>
         </div>
 
-        <div className="ux-desk-quick-templates">
-          <span className="ux-desk-hint">
-            <Sparkles size={13} /> Sık Kullanılanlar:
-          </span>
-          <button
-            type="button"
-            className="ux-desk-pill"
-            data-tour="demo-plate-chip"
-            onClick={() => {
-              setDrawerPlate("31 ABC 123");
-              setDrawerOpen(true);
-            }}
-          >
-            31 ABC 123 (Hızlı İşlem)
-          </button>
-          <button
-            type="button"
-            className="ux-desk-pill"
-            onClick={() => {
-              setDrawerPlate("34 XYZ 456");
-              setDrawerOpen(true);
-            }}
-          >
-            34 XYZ 456
-          </button>
-          <button
-            type="button"
-            className="ux-desk-pill is-new"
-            onClick={() => {
-              setDrawerPlate("31 SAN 999");
-              setDrawerOpen(true);
-            }}
-          >
-            + Yeni Araç Kabulü
-          </button>
-        </div>
+        {isDemo ? (
+          <div className="ux-desk-quick-templates">
+            <span className="ux-desk-hint">
+              <Sparkles size={13} /> Sık Kullanılanlar:
+            </span>
+            <button
+              type="button"
+              className="ux-desk-pill"
+              data-tour="demo-plate-chip"
+              onClick={() => {
+                setDrawerPlate("31 ABC 123");
+                setDrawerOpen(true);
+              }}
+            >
+              31 ABC 123 (Hızlı İşlem)
+            </button>
+            <button
+              type="button"
+              className="ux-desk-pill"
+              onClick={() => {
+                setDrawerPlate("34 XYZ 456");
+                setDrawerOpen(true);
+              }}
+            >
+              34 XYZ 456
+            </button>
+            <button
+              type="button"
+              className="ux-desk-pill is-new"
+              onClick={() => {
+                setDrawerPlate("31 SAN 999");
+                setDrawerOpen(true);
+              }}
+            >
+              + Yeni Araç Kabulü
+            </button>
+          </div>
+        ) : (
+          <div className="ux-desk-quick-templates">
+            {vehicles.length > 0 && (
+              <>
+                <span className="ux-desk-hint">
+                  <Sparkles size={13} /> Son Kayıtlı Araçlar:
+                </span>
+                {vehicles.slice(0, 3).map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className="ux-desk-pill"
+                    onClick={() => {
+                      setDrawerPlate(v.plate);
+                      setDrawerOpen(true);
+                    }}
+                  >
+                    {v.plate}
+                  </button>
+                ))}
+              </>
+            )}
+            <button
+              type="button"
+              className="ux-desk-pill is-new"
+              onClick={() => {
+                setDrawerPlate("");
+                setDrawerOpen(true);
+              }}
+            >
+              + Yeni Araç Kabulü
+            </button>
+          </div>
+        )}
       </section>
       <div className="app-dashboard-grid">
         <section
@@ -708,7 +750,28 @@ export function Dashboard() {
               <CalendarDays size={18} aria-hidden="true" />
             </div>
 
-            {demoAppointments.filter(a => a.branchId === branchId && a.status!=="İptal" && a.at.slice(0,10)===new Date().toISOString().slice(0,10)).map(a => <div className="app-appointment-row" key={a.id}><time>{new Date(a.at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })}<br />{new Date(a.at).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}</time><div><strong>{vehicles.find(v => v.id === a.vehicleId)?.plate}</strong><p>{a.note || "Servis randevusu"}</p><span>Planlandı</span></div></div>)}
+            {demoAppointments
+              .filter(
+                (a) =>
+                  a.branchId === branchId &&
+                  a.status !== "İptal" &&
+                  getZonedParts(a.at, DEFAULT_BRANCH_TIMEZONE)?.dateStr ===
+                    getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE),
+              )
+              .map((a) => (
+                <div className="app-appointment-row" key={a.id}>
+                  <time>
+                    {formatDateTimeInZone(a.at, { day: "numeric", month: "short" })}
+                    <br />
+                    {formatDateTimeInZone(a.at, { hour: "2-digit", minute: "2-digit" })}
+                  </time>
+                  <div>
+                    <strong>{vehicles.find((v) => v.id === a.vehicleId)?.plate}</strong>
+                    <p>{a.note || "Servis randevusu"}</p>
+                    <span>{a.status || "Planlandı"}</span>
+                  </div>
+                </div>
+              ))}
             <Link className="module-dashboard-link" href="/app/calendar">
               Takvimi Gör <ArrowRight />
             </Link>

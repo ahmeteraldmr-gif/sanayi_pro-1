@@ -16,11 +16,14 @@ import { Button } from "@/components/ui/button";
 import { PhotoEntry, PartRequestEntry } from "./order-entry-actions";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  collectibleOpenBalance,
+  collectibleOrderTotal,
   deliveryLabel,
   effectiveQuoteStatus,
   money,
   pendingApprovalAmount,
   quoteStatusMeta,
+  workOrderRef,
 } from "@/lib/demo-data";
 import { AddNote, StatusActions } from "./order-actions";
 import { QuickActions } from "@/components/app-shell/quick-actions";
@@ -87,10 +90,9 @@ export function WorkOrderDetail({
     .filter((part) => part.state === "CONSUMED")
     .reduce((sum, part) => sum + part.historicCost * part.quantity, 0);
 
-  const remainingBalance = order.total - order.paid;
-  const displayOrderCode = order.id.toUpperCase().startsWith("WO-")
-    ? `#${order.id}`
-    : `#WO-${order.id}`;
+  const confirmedTotal = collectibleOrderTotal(order);
+  const remainingBalance = collectibleOpenBalance(order);
+  const displayOrderCode = workOrderRef(order);
 
   function navigateTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next = index;
@@ -278,7 +280,7 @@ export function WorkOrderDetail({
               <dl className="app-rail-finance-list">
                 <div className="app-rail-finance-row">
                   <dt>Kesinleşen Hesap</dt>
-                  <dd>{money(order.total)}</dd>
+                  <dd>{money(confirmedTotal)}</dd>
                 </div>
                 {pendingApproval > 0 && (
                   <div className="app-rail-finance-row is-pending">
@@ -309,7 +311,7 @@ export function WorkOrderDetail({
               <div className="app-rail-profit-box">
                 <div className="app-profit-head">
                   <span>Tahmini Brüt Kazanç</span>
-                  <strong>{money(order.total - cost - order.additionalCosts)}</strong>
+                  <strong>{money(confirmedTotal - cost - order.additionalCosts)}</strong>
                 </div>
                 <div className="app-profit-sub">
                   <span>Kullanılan parça: {money(cost)}</span>

@@ -50,15 +50,21 @@ import {
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  collectibleOpenBalance,
+  collectibleOrderTotal,
   deliveryLabel,
+  formatVehicleMakeModel,
   isActive,
   money,
   normalizeSearch,
   number,
+  paymentStatusSummary,
+  workOrderRef,
   type Customer,
   type Vehicle,
   type WorkOrder,
 } from "@/lib/demo-data";
+import { DEFAULT_BRANCH_TIMEZONE, formatDateTimeInZone } from "@/lib/timezone";
 import { earlierMeganeVisits } from "@/lib/intake-data";
 
 export function RecordsDirectory({
@@ -713,6 +719,7 @@ export function CustomerDetail({
     vehicles,
     orders,
     payments,
+    isDemo,
     technicianFor,
     updateCustomer,
     deleteCustomer,
@@ -768,9 +775,7 @@ export function CustomerDetail({
   const balance = useMemo(
     () =>
       relatedOrders.reduce(
-        (sum, order) =>
-          sum +
-          (order.status === "CANCELLED" ? 0 : Math.max(0, order.total - order.paid)),
+        (sum, order) => sum + collectibleOpenBalance(order),
         0,
       ),
     [relatedOrders],
@@ -784,16 +789,16 @@ export function CustomerDetail({
     [relatedOrders],
   );
 
-  // Build combined service history across all of customer's vehicles
+  // Build combined service history across all of customer's vehicles without double counting DELIVERED work orders
   const serviceHistory = useMemo(() => [
     ...owned.flatMap((v) => {
       const visits = [];
-      if (v.id === "v1") {
+      if (isDemo && v.id === "v1") {
         for (const item of earlierMeganeVisits) {
           visits.push({
             id: `${v.id}-${item.id}`,
             plate: v.plate,
-            vehicleModel: v.model,
+            vehicleModel: formatVehicleMakeModel(v.brand, v.model),
             isPassive: v.active === false,
             date: item.date,
             mileage: item.mileage,
@@ -802,11 +807,16 @@ export function CustomerDetail({
           });
         }
       }
-      if (v.lastService) {
+      const hasDeliveredOrder = relatedOrders.some(
+        (o) => o.vehicleId === v.id && o.status === "DELIVERED",
+      );
+      const isDerivedLastService =
+        hasDeliveredOrder && v.lastService?.title === "Servis Kaydı";
+      if (v.lastService && !isDerivedLastService) {
         visits.push({
           id: `last-${v.id}`,
           plate: v.plate,
-          vehicleModel: v.model,
+          vehicleModel: formatVehicleMakeModel(v.brand, v.model),
           isPassive: v.active === false,
           date: v.lastService.date,
           mileage: v.lastService.mileage,
@@ -820,19 +830,28 @@ export function CustomerDetail({
       .filter((o) => o.status === "DELIVERED")
       .map((o) => {
         const v = owned.find((item) => item.id === o.vehicleId);
+        const rawCompleted = o.completedAt || o.dueAt;
+        const formattedCompletedDate = rawCompleted
+          ? formatDateTimeInZone(
+              rawCompleted,
+              { day: "numeric", month: "long", year: "numeric" },
+              "tr-TR",
+              DEFAULT_BRANCH_TIMEZONE,
+            )
+          : "Tamamlandı";
         return {
           id: `order-${o.id}`,
           plate: v?.plate ?? "Araç",
-          vehicleModel: v?.model ?? "",
+          vehicleModel: formatVehicleMakeModel(v?.brand, v?.model),
           isPassive: v?.active === false,
-          date: o.completedAt || "21 Ekim 2026",
+          date: formattedCompletedDate,
           mileage: o.intakeMileage ?? 0,
           title: o.labor.map((l) => l.name).join(", ") || o.complaint,
-          description: `İş Emri #${o.id} · ${money(o.total)}`,
+          description: `İş Emri ${workOrderRef(o)} · ${money(collectibleOrderTotal(o))}`,
           orderId: o.id,
         };
       }),
-  ], [owned, relatedOrders]);
+  ], [owned, relatedOrders, isDemo]);
 
   const customerPayments = useMemo(
     () =>
@@ -1115,25 +1134,23 @@ export function CustomerDetail({
                 {openOrders.map((order) => {
                   const v = owned.find((item) => item.id === order.vehicleId);
                   const tech = technicianFor(order.technicianId);
-                  const orderBalance = Math.max(0, order.total - order.paid);
+                  const paySummary = paymentStatusSummary(order);
                   return (
                     <li key={order.id}>
                       <Link href={`/app/work-orders/${order.id}`}>
                         <div>
                           <strong>
-                            {v?.plate ?? "Araç"} · {v?.model}
+                            {v?.plate ?? "Araç"} · {formatVehicleMakeModel(v?.brand, v?.model)}
                           </strong>
                           <small>
-                            #{order.id} · {order.complaint} · Sorumlu:{" "}
+                            {workOrderRef(order)} · {order.complaint} · Sorumlu:{" "}
                             {tech.name} · Teslim: {deliveryLabel(order.dueAt)}
                           </small>
                         </div>
                         <div className="ux-order-row-right">
                           <span className="ux-order-row-amount">
-                            {money(order.total)}
-                            {orderBalance > 0
-                              ? ` (${money(orderBalance)} açık)`
-                              : " (Ödendi)"}
+                            {money(collectibleOrderTotal(order))}
+                            {paySummary.inlineSuffix}
                           </span>
                           <StatusBadge status={order.status} short />
                           <ArrowRight size={17} />
@@ -1422,7 +1439,7 @@ export function CustomerDetail({
                   initial="payment"
                   orderId={
                     relatedOrders.find(
-                      (o) => o.total > o.paid && o.status !== "CANCELLED",
+                      (o) => collectibleOpenBalance(o) > 0,
                     )?.id
                   }
                   outline
@@ -1435,26 +1452,24 @@ export function CustomerDetail({
               <ul className="records-related-orders">
                 {relatedOrders.map((o) => {
                   const v = owned.find((item) => item.id === o.vehicleId);
-                  const rem =
-                    o.status === "CANCELLED"
-                      ? 0
-                      : Math.max(0, o.total - o.paid);
+                  const confirmedTotal = collectibleOrderTotal(o);
+                  const paySummary = paymentStatusSummary(o);
                   return (
                     <li key={o.id}>
                       <Link href={`/app/work-orders/${o.id}?tab=payments`}>
                         <div>
                           <strong>
-                            {v?.plate} · #{o.id}
+                            {v?.plate} · {workOrderRef(o)}
                           </strong>
                           <small>
-                            Toplam: {money(o.total)} · Tahsil Edilen:{" "}
+                            Kesinleşen: {money(confirmedTotal)} · Tahsil Edilen:{" "}
                             {money(o.paid)}
                           </small>
                         </div>
                         <span
-                          className={`ux-payment-status-chip ${rem > 0 ? "is-due" : "is-paid"}`}
+                          className={`ux-payment-status-chip is-${paySummary.tone}`}
                         >
-                          {rem > 0 ? `${money(rem)} Açık` : "Tahsil Edildi"}
+                          {paySummary.label}
                         </span>
                         <ArrowRight size={17} />
                       </Link>

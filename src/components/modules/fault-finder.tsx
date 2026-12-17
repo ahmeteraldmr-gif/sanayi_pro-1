@@ -27,7 +27,12 @@ import {
   type AIExplanationResult,
 } from "@/lib/fault-finder/ai-diagnostic";
 import type { DTCRecord } from "@/lib/fault-finder/types";
-import type { WorkOrder, Vehicle, Customer } from "@/lib/demo-data";
+import {
+  formatVehicleMakeModel,
+  type WorkOrder,
+  type Vehicle,
+  type Customer,
+} from "@/lib/demo-data";
 
 const QUICK_CODES = ["P0300", "P0420", "P0401", "P2002", "U0100", "C0035", "B1000", "P1101"];
 
@@ -268,7 +273,7 @@ export function FaultFinderPage() {
                 <option value="none">-- Araç Seçmeden Genel Sorgu --</option>
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.plate} — {v.brand} {v.model} ({v.year ?? "-"})
+                    {v.plate} — {formatVehicleMakeModel(v.brand, v.model)} ({v.year ?? "-"})
                   </option>
                 ))}
               </select>

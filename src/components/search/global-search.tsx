@@ -22,11 +22,16 @@ import {
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
+  collectibleOpenBalance,
+  countVehicleCompletedHistory,
+  countVehicleVisits,
   formatPlate,
+  formatVehicleMakeModel,
   isActive,
   normalizeSearch,
   number,
   money,
+  workOrderRef,
   type WorkOrder,
 } from "@/lib/demo-data";
 import { useOperations } from "@/components/modules/operations-store";
@@ -58,6 +63,7 @@ export function GlobalSearch() {
     branchLabel,
     customers,
     vehicles,
+    isDemo,
     customerFor,
     technicianFor,
   } = useDemo();
@@ -102,10 +108,7 @@ export function GlobalSearch() {
         vehicleOrders.find((item) => isActive(item.status)) ??
         vehicleOrders[0];
       const balance = vehicleOrders.reduce(
-        (sum, item) =>
-          item.status === "CANCELLED"
-            ? sum
-            : sum + Math.max(0, item.total - item.paid),
+        (sum, item) => sum + collectibleOpenBalance(item),
         0,
       );
       const latestMileage = Math.max(
@@ -120,10 +123,12 @@ export function GlobalSearch() {
         (vehicleOrders[0]?.labor.map((l) => l.name).join(", ") ||
           vehicleOrders[0]?.complaint ||
           "İlk kayıt");
-      const visitCount =
-        vehicleOrders.length +
-        (vehicle.lastService ? 1 : 0) +
-        (vehicle.id === "v1" ? 2 : 0);
+      const visitCount = countVehicleVisits(vehicle, vehicleOrders, isDemo);
+      const completedHistoryCount = countVehicleCompletedHistory(
+        vehicle,
+        vehicleOrders,
+        isDemo,
+      );
       const upcomingMaintenance =
         latestMileage > 0
           ? `${number(Math.ceil((latestMileage + 10000) / 5000) * 5000)} km · Periyodik bakım`
@@ -141,11 +146,12 @@ export function GlobalSearch() {
         lastServiceDate,
         lastOperations,
         visitCount,
+        completedHistoryCount,
         upcomingMaintenance,
         baseText,
       };
     });
-  }, [open, orders, vehicles, customers, customerFor, branchId]);
+  }, [open, orders, vehicles, customers, customerFor, branchId, isDemo]);
 
   const resultGroups = useMemo(() => {
     if (!open) return [];
@@ -166,6 +172,7 @@ export function GlobalSearch() {
         lastServiceDate: item.lastServiceDate,
         lastOperations: item.lastOperations,
         visitCount: item.visitCount,
+        completedHistoryCount: item.completedHistoryCount,
         upcomingMaintenance: item.upcomingMaintenance,
       });
       if (out.length >= 8) break;
@@ -357,6 +364,7 @@ export function GlobalSearch() {
                     lastServiceDate,
                     lastOperations,
                     visitCount,
+                    completedHistoryCount,
                     upcomingMaintenance,
                   },
                   index,
@@ -380,7 +388,7 @@ export function GlobalSearch() {
                         <span className="app-overline">ARAÇ</span>
                         <strong>{vehicle.plate}</strong>
                         <p>
-                          {vehicle.model}
+                          {formatVehicleMakeModel(vehicle.brand, vehicle.model)}
                           {vehicle.year ? ` · ${vehicle.year}` : ""}
                         </p>
                       </div>
@@ -401,8 +409,13 @@ export function GlobalSearch() {
                         </strong>
                       </div>
                       <div>
-                        <span>Toplam Servis Ziyareti</span>
-                        <strong>{visitCount} ziyaret</strong>
+                        <span>İş Emri / Ziyaret</span>
+                        <strong>
+                          {visitCount} iş emri
+                          {completedHistoryCount > 0
+                            ? ` (${completedHistoryCount} tamamlanan)`
+                            : ""}
+                        </strong>
                       </div>
                       <div>
                         <span>Yaklaşan Bakım</span>
@@ -421,7 +434,7 @@ export function GlobalSearch() {
                             <span className="app-search-branch">
                               {branchLabel(order.branchId)}
                             </span>
-                            <strong>#{order.id}</strong>
+                            <strong>{workOrderRef(order)}</strong>
                             <StatusBadge status={order.status} short />
                             <p>{technicianFor(order.technicianId).name}</p>
                           </>

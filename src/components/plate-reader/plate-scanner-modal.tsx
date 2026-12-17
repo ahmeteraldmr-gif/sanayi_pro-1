@@ -26,6 +26,7 @@ import {
   recognizePlateFromImageFile,
 } from "@/lib/plate-ocr-engine";
 import { formatPlate } from "@/lib/demo-data";
+import { useDemo } from "@/components/app-shell/demo-provider";
 
 interface PlateScannerModalProps {
   open: boolean;
@@ -41,6 +42,7 @@ export function PlateScannerModal({
   onOpenChange,
   onPlateConfirmed,
 }: PlateScannerModalProps) {
+  const demo = useDemo();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -54,7 +56,7 @@ export function PlateScannerModal({
   const [ocrStatus, setOcrStatus] = useState<string>("");
   const [ocrWarning, setOcrWarning] = useState<string>("");
 
-  const stopCamera = useCallback(() => {
+  const stopMediaTracks = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -62,8 +64,12 @@ export function PlateScannerModal({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-    setCameraActive(false);
   }, []);
+
+  const stopCamera = useCallback(() => {
+    stopMediaTracks();
+    setCameraActive(false);
+  }, [stopMediaTracks]);
 
   const startCameraStream = useCallback(async () => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -94,14 +100,22 @@ export function PlateScannerModal({
     }
   }, [stopCamera]);
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
     if (!open) {
-      stopCamera();
+      setCameraActive(false);
       setScannedResult(null);
       setEditablePlate("");
       setIsProcessing(false);
       setOcrStatus("");
       setOcrWarning("");
+    }
+  }
+
+  useEffect(() => {
+    if (!open) {
+      stopMediaTracks();
       return;
     }
 
@@ -144,9 +158,9 @@ export function PlateScannerModal({
 
     return () => {
       cancelled = true;
-      stopCamera();
+      stopMediaTracks();
     };
-  }, [open, stopCamera]);
+  }, [open, stopMediaTracks]);
 
   useEffect(() => {
     if (cameraActive && streamRef.current && videoRef.current && !videoRef.current.srcObject) {
@@ -411,39 +425,61 @@ export function PlateScannerModal({
               </Button>
             </div>
 
-            <div className="ux-scanner-sample-strip">
-              <span className="ux-sample-title">
-                <Sparkles size={13} /> Hızlı Test Plakaları:
-              </span>
-              <div className="ux-sample-chips">
-                <button
-                  type="button"
-                  data-tour="demo-plate-chip"
-                  onClick={() => handleSelectSample("31 ABC 123")}
-                >
-                  31 ABC 123 (Fiat Egea)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectSample("34 XYZ 456")}
-                >
-                  34 XYZ 456 (Ford Focus)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectSample("01 ACB 789")}
-                >
-                  01 ACB 789 (Fiat)
-                </button>
-                <button
-                  type="button"
-                  className="is-new-car"
-                  onClick={() => handleSelectSample("31 SAN 999")}
-                >
-                  31 SAN 999 (Kayıtsız Yeni)
-                </button>
+            {demo.isDemo ? (
+              <div className="ux-scanner-sample-strip">
+                <span className="ux-sample-title">
+                  <Sparkles size={13} /> Hızlı Test Plakaları:
+                </span>
+                <div className="ux-sample-chips">
+                  <button
+                    type="button"
+                    data-tour="demo-plate-chip"
+                    onClick={() => handleSelectSample("31 ABC 123")}
+                  >
+                    31 ABC 123 (Fiat Egea)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSample("34 XYZ 456")}
+                  >
+                    34 XYZ 456 (Ford Focus)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSample("01 ACB 789")}
+                  >
+                    01 ACB 789 (Fiat)
+                  </button>
+                  <button
+                    type="button"
+                    className="is-new-car"
+                    onClick={() => handleSelectSample("31 SAN 999")}
+                  >
+                    31 SAN 999 (Kayıtsız Yeni)
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              demo.vehicles.length > 0 && (
+                <div className="ux-scanner-sample-strip">
+                  <span className="ux-sample-title">
+                    <Sparkles size={13} /> Kayıtlı Araçlarınızdan Seçin:
+                  </span>
+                  <div className="ux-sample-chips">
+                    {demo.vehicles.slice(0, 4).map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => handleSelectSample(v.plate)}
+                      >
+                        {v.plate}
+                        {v.model ? ` (${v.model})` : ""}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
           </div>
         ) : (
           <div className="ux-scanner-result-screen">

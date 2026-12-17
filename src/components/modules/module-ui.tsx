@@ -153,6 +153,8 @@ export function EntryForm({
   );
 }
 
+import { DEFAULT_BRANCH_TIMEZONE } from "@/lib/timezone";
+
 export function ModuleHeading({
   title,
   subtitle,
@@ -350,6 +352,7 @@ export function getInitials(name: string) {
 }
 
 const moduleDateFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: DEFAULT_BRANCH_TIMEZONE,
   day: "numeric",
   month: "short",
   hour: "2-digit",

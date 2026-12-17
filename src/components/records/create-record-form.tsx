@@ -26,7 +26,11 @@ export function CreateRecordForm({
   onCreated: (vehicle: Vehicle) => void;
   onCancel: () => void;
 }) {
-  const { customers, createRecordAsync } = useDemo();
+  const {
+    customers,
+    createRecordAsync,
+    isDemo,
+  } = useDemo();
   const [selectedCustomer, setSelectedCustomer] = useState(customerId);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -426,15 +430,17 @@ export function CreateRecordForm({
       )}
 
       <div className="records-form-actions">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={fillDemoValues}
-          className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 text-xs font-semibold mr-auto"
-        >
-          ✨ Demo Bilgilerini Doldur
-        </Button>
+        {isDemo && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={fillDemoValues}
+            className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 text-xs font-semibold mr-auto"
+          >
+            ✨ Demo Bilgilerini Doldur
+          </Button>
+        )}
         <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
           Vazgeç
         </Button>

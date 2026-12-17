@@ -163,6 +163,14 @@ export function IntakeWizard({
       });
     });
   }
+  const parsedKeyCount = Math.max(0, Number(keyCount) || 0);
+  const keyMismatchError =
+    parsedKeyCount > 0 && checklist.key === "no"
+      ? "Çelişki: 'Araç anahtarı teslim alındı mı?' Hayır seçiliyken teslim edilen anahtar sayısı 0 olmalıdır."
+      : parsedKeyCount === 0 && checklist.key === "yes"
+        ? "Çelişki: Teslim edilen anahtar sayısı 0 seçiliyken 'Araç anahtarı teslim alındı mı?' Evet olamaz."
+        : "";
+
   function next() {
     if (step === 0 && (!vehicle || active)) {
       fail(
@@ -190,13 +198,26 @@ export function IntakeWizard({
         return;
       }
     }
-    if (step === 2 && operations.settings.checklist!=="İsteğe bağlı" && intakeChecklist.some((item) => !checklist[item.id])) {
-      fail("Her checklist maddesi için Evet, Hayır veya Uygulanamaz seçin.");
-      return;
+    if (step === 2) {
+      if (
+        operations.settings.checklist !== "İsteğe bağlı" &&
+        intakeChecklist.some((item) => !checklist[item.id])
+      ) {
+        fail("Her checklist maddesi için Evet, Hayır veya Uygulanamaz seçin.");
+        return;
+      }
+      if (keyMismatchError) {
+        fail(keyMismatchError);
+        return;
+      }
     }
     go(step + 1);
   }
   async function finish() {
+    if (keyMismatchError) {
+      fail(keyMismatchError);
+      return;
+    }
     if (submitted.current) return;
     submitted.current = true;
     const dueAt = `${due}:00+03:00`;
@@ -205,7 +226,7 @@ export function IntakeWizard({
         vehicleId,
         mileage: mileage.trim() ? Number(mileage) : null,
         fuel,
-        keyCount: Math.max(1, Number(keyCount) || 1),
+        keyCount: parsedKeyCount,
         leftItems: leftItems.trim(),
         inspection,
         complaint,
@@ -499,6 +520,7 @@ export function IntakeWizard({
                     value={keyCount}
                     onChange={(event) => setKeyCount(event.target.value)}
                   >
+                    <option value="0">0 (Anahtar Teslim Alınmadı)</option>
                     <option value="1">1 Anahtar</option>
                     <option value="2">2 Anahtar (Yedek dahil)</option>
                     <option value="3">3 Anahtar</option>
@@ -674,6 +696,37 @@ export function IntakeWizard({
                 Farlar, sinyaller, lastikler, camlar, aynalar, kaporta ve iç
                 mekanı Normal / Hasarlı / Kontrol Edilecek olarak işaretleyin.
               </p>
+              {keyMismatchError && (
+                <div className="app-compact-warning" role="alert">
+                  <span>{keyMismatchError}</span>
+                  <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setKeyCount("0");
+                        setChecklist((c) => ({ ...c, key: "no" }));
+                        setError("");
+                      }}
+                    >
+                      Anahtar sayısını 0 yap
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (parsedKeyCount === 0) setKeyCount("1");
+                        setChecklist((c) => ({ ...c, key: "yes" }));
+                        setError("");
+                      }}
+                    >
+                      Anahtar teslim alındı olarak düzelt
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {step === 3 && (
@@ -793,8 +846,8 @@ export function IntakeWizard({
                   <div>
                     <dt>Kabul durumu</dt>
                     <dd>
-                      {number(Number(mileage))} km ·{" "}
-                      {fuel !== null ? `%${fuel} yakıt` : "Yakıt ölçülmedi"} · {keyCount}{" "}
+                      {mileage.trim() ? `${number(Number(mileage))} km` : "Kilometre belirtilmedi"} ·{" "}
+                      {fuel !== null ? `%${fuel} yakıt` : "Yakıt ölçülmedi"} · {parsedKeyCount}{" "}
                       anahtar
                     </dd>
                   </div>
@@ -845,6 +898,11 @@ export function IntakeWizard({
                   İlk durum: Araç Kabul Edildi. Teklif, parça veya
                   tahsilat oluşmaz.
                 </p>
+                {keyMismatchError && (
+                  <p className="records-error" role="alert">
+                    {keyMismatchError}
+                  </p>
+                )}
               </section>
             </div>
           )}
@@ -870,7 +928,7 @@ export function IntakeWizard({
               </Button>
               <Button
                 type="button"
-                disabled={readingPhoto}
+                disabled={readingPhoto || (step === 4 && Boolean(keyMismatchError))}
                 data-tour={step === 4 ? "intake-complete-btn" : undefined}
                 onClick={step === 4 ? finish : next}
               >

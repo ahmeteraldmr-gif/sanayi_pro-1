@@ -5768,6 +5768,14 @@
   background: #dcfce7;
   color: #16a34a;
 }
+.ux-payment-status-chip.is-pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+.ux-payment-status-chip.is-neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
 .ux-recent-payments-sub {
   margin-top: 16px;
   padding-top: 12px;

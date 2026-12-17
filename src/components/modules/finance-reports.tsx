@@ -5,7 +5,16 @@ import { useState, useMemo } from "react";
 import { useDemo } from "@/components/app-shell/demo-provider";
 import { useOperations } from "./operations-store";
 import { persistRecordExpenseOrRefundAction } from "@/app/app/actions";
-import { isActive, money, statuses } from "@/lib/demo-data";
+import {
+  collectibleOpenBalance,
+  collectibleOrderTotal,
+  countVehicleCompletedHistory,
+  countVehicleVisits,
+  isActive,
+  money,
+  statuses,
+  workOrderRef,
+} from "@/lib/demo-data";
 import { QuickActions } from "@/components/app-shell/quick-actions";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,7 +56,7 @@ export function FinancePage() {
         .reduce(
           (n, o) =>
             n +
-            o.total -
+            collectibleOrderTotal(o) -
             o.parts
               .filter((p) => p.state === "CONSUMED")
               .reduce((a, p) => a + p.historicCost * p.quantity, 0) -
@@ -57,7 +66,7 @@ export function FinancePage() {
     [orders],
   );
   const openBalance = useMemo(
-    () => orders.reduce((n, o) => n + Math.max(0, o.total - o.paid), 0),
+    () => orders.reduce((n, o) => n + collectibleOpenBalance(o), 0),
     [orders],
   );
 
@@ -234,7 +243,7 @@ export function FinancePage() {
           {
             label: "Açık bakiye",
             value: money(openBalance),
-            hint: `${orders.filter((o) => o.total > o.paid).length} iş emrinde tahsilat bekliyor`,
+            hint: `${orders.filter((o) => collectibleOpenBalance(o) > 0).length} iş emrinde tahsilat bekliyor`,
             tone: openBalance > 0 ? "warning" : "default",
           },
           {
@@ -267,7 +276,7 @@ export function FinancePage() {
                     value: (
                       <>
                         <strong>{demo.vehicleFor(o).plate}</strong>
-                        <small>{o.id}</small>
+                        <small>{workOrderRef(o)}</small>
                       </>
                     ),
                   },
@@ -307,7 +316,7 @@ export function FinancePage() {
                     value: (
                       <>
                         <strong>{demo.vehicleFor(o).plate}</strong>
-                        <small>{o.id}</small>
+                        <small>{workOrderRef(o)}</small>
                       </>
                     ),
                   },
@@ -335,21 +344,21 @@ export function FinancePage() {
         </Rows>
       ) : tab === "Açık Hesaplar" ? (
         <Rows
-          headers={["Plaka", "Müşteri", "Açık bakiye", "İşlem"]}
-          empty={!orders.some((o) => o.total > o.paid)}
+          headers={["Plaka / İş emri", "Müşteri", "Açık bakiye", "İşlem"]}
+          empty={!orders.some((o) => collectibleOpenBalance(o) > 0)}
         >
           {orders
-            .filter((o) => o.total > o.paid)
+            .filter((o) => collectibleOpenBalance(o) > 0)
             .map((o) => (
               <Row
                 key={o.id}
                 cells={[
                   {
-                    label: "Plaka",
+                    label: "Plaka / İş emri",
                     value: (
                       <Link href={`/app/work-orders/${o.id}`}>
                         <strong>{demo.vehicleFor(o).plate}</strong>
-                        <small>{o.id}</small>
+                        <small>{workOrderRef(o)}</small>
                       </Link>
                     ),
                   },
@@ -365,7 +374,7 @@ export function FinancePage() {
                     label: "Açık bakiye",
                     value: (
                       <strong className="module-price is-warning">
-                        {money(o.total - o.paid)}
+                        {money(collectibleOpenBalance(o))}
                       </strong>
                     ),
                   },
@@ -439,7 +448,10 @@ export function ReportsPage() {
   const amounts = useMemo(
     () =>
       orders.reduce(
-        (n, o) => ({ total: n.total + o.total, paid: n.paid + o.paid }),
+        (n, o) => ({
+          total: n.total + collectibleOrderTotal(o),
+          paid: n.paid + o.paid,
+        }),
         { total: 0, paid: 0 },
       ),
     [orders],
@@ -557,16 +569,24 @@ export function ReportsPage() {
               },
             ]}
           />
-          <Rows headers={["Plaka", "Hesap", "Tahsilat", "Bakiye"]}>
+          <Rows headers={["Plaka / İş emri", "Hesap", "Tahsilat", "Bakiye"]}>
             {orders.map((o) => (
               <Row
                 key={o.id}
                 href={`/app/work-orders/${o.id}`}
                 cells={[
-                  { label: "Plaka", value: demo.vehicleFor(o).plate },
-                  { label: "Hesap", value: money(o.total) },
+                  {
+                    label: "Plaka / İş emri",
+                    value: (
+                      <>
+                        <strong>{demo.vehicleFor(o).plate}</strong>
+                        <small>{workOrderRef(o)}</small>
+                      </>
+                    ),
+                  },
+                  { label: "Hesap", value: money(collectibleOrderTotal(o)) },
                   { label: "Tahsilat", value: money(o.paid) },
-                  { label: "Bakiye", value: money(o.total - o.paid) },
+                  { label: "Bakiye", value: money(collectibleOpenBalance(o)) },
                 ]}
               />
             ))}
@@ -574,19 +594,22 @@ export function ReportsPage() {
         </>
       ) : tab === "Açık Bakiyeler" ? (
         <Rows
-          headers={["Müşteri", "Plaka", "Bakiye"]}
-          empty={!orders.some((o) => o.total > o.paid)}
+          headers={["Müşteri", "Plaka / İş emri", "Bakiye"]}
+          empty={!orders.some((o) => collectibleOpenBalance(o) > 0)}
         >
           {orders
-            .filter((o) => o.total > o.paid)
+            .filter((o) => collectibleOpenBalance(o) > 0)
             .map((o) => (
               <Row
                 key={o.id}
                 href={`/app/customers/${o.customerId}`}
                 cells={[
                   { label: "Müşteri", value: demo.customerFor(o).name },
-                  { label: "Plaka", value: demo.vehicleFor(o).plate },
-                  { label: "Bakiye", value: money(o.total - o.paid) },
+                  {
+                    label: "Plaka / İş emri",
+                    value: `${demo.vehicleFor(o).plate} · ${workOrderRef(o)}`,
+                  },
+                  { label: "Bakiye", value: money(collectibleOpenBalance(o)) },
                 ]}
               />
             ))}
@@ -663,27 +686,58 @@ export function ReportsPage() {
           )}
         </Rows>
       ) : (
-        <Rows headers={["Müşteri", "Servis ziyareti", "Araç sayısı"]}>
+        <Rows headers={["Müşteri", "İş emri / Ziyaret", "Tamamlanan geçmiş", "Araç sayısı"]}>
           {demo.customers
             .filter((c) => orders.some((o) => o.customerId === c.id))
-            .map((c) => (
-              <Row
-                key={c.id}
-                href={`/app/customers/${c.id}`}
-                cells={[
-                  { label: "Müşteri", value: c.name },
-                  {
-                    label: "Servis ziyareti",
-                    value: orders.filter((o) => o.customerId === c.id).length,
-                  },
-                  {
-                    label: "Araç sayısı",
-                    value: demo.vehicles.filter((v) => v.customerId === c.id)
-                      .length,
-                  },
-                ]}
-              />
-            ))}
+            .map((c) => {
+              const customerVehicles = demo.vehicles.filter(
+                (v) => v.customerId === c.id,
+              );
+              const customerOrders = orders.filter(
+                (o) => o.customerId === c.id,
+              );
+              const totalVisits = customerVehicles.reduce(
+                (sum, v) =>
+                  sum +
+                  countVehicleVisits(
+                    v,
+                    customerOrders.filter((o) => o.vehicleId === v.id),
+                    demo.isDemo,
+                  ),
+                0,
+              );
+              const completedHistory = customerVehicles.reduce(
+                (sum, v) =>
+                  sum +
+                  countVehicleCompletedHistory(
+                    v,
+                    customerOrders.filter((o) => o.vehicleId === v.id),
+                    demo.isDemo,
+                  ),
+                0,
+              );
+              return (
+                <Row
+                  key={c.id}
+                  href={`/app/customers/${c.id}`}
+                  cells={[
+                    { label: "Müşteri", value: c.name },
+                    {
+                      label: "İş emri / Ziyaret",
+                      value: totalVisits,
+                    },
+                    {
+                      label: "Tamamlanan geçmiş",
+                      value: completedHistory,
+                    },
+                    {
+                      label: "Araç sayısı",
+                      value: customerVehicles.length,
+                    },
+                  ]}
+                />
+              );
+            })}
         </Rows>
       )}
     </div>

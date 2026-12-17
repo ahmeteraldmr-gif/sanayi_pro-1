@@ -21,15 +21,27 @@ import {
 import { useDemo } from "@/components/app-shell/demo-provider";
 import { useOperations } from "./operations-store";
 import { ModuleHeading } from "./module-ui";
+import { formatVehicleMakeModel } from "@/lib/demo-data";
 import { Button } from "@/components/ui/button";
+import {
+  DEFAULT_BRANCH_TIMEZONE,
+  getCalendarDateMeta,
+  getTodayDateStrInZone,
+  getWeekDates,
+  getZonedParts,
+  parseZonedDateTime,
+  shiftCalendarDate,
+  zonedWallClockToDate,
+} from "@/lib/timezone";
 
-// Saat Aralığı (08:00 - 19:00 arası 12 saatlik çalışma dilimi)
+// Saat Aralığı (08:00 - 19:00 arası 12 saatlik varsayılan çalışma dilimi)
 const DEFAULT_START_HOUR = 8;
 const DEFAULT_END_HOUR = 19;
 const HOURS = Array.from(
   { length: DEFAULT_END_HOUR - DEFAULT_START_HOUR + 1 },
   (_, i) => DEFAULT_START_HOUR + i,
 );
+const ALL_DAY_HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 const DAY_NAMES_TR = [
   "Pazar",
@@ -70,16 +82,8 @@ function formatTimeHour(h: number): string {
   return `${h.toString().padStart(2, "0")}:00`;
 }
 
-function formatDateISO(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function parseDateISO(str: string): Date {
-  const [y, m, d] = str.split("-").map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0);
+function getBranchParts(at: string | undefined) {
+  return at ? getZonedParts(at, DEFAULT_BRANCH_TIMEZONE) : null;
 }
 
 // Duruma göre pastel stil sınıfı belirleme
@@ -137,7 +141,7 @@ export function CalendarPage() {
 
   // Seçili tarih ve görünüm modu (varsayılan: haftalık desktop, günlük mobil)
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() =>
-    formatDateISO(new Date()),
+    getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE),
   );
   const [viewMode, setViewMode] = useState<"daily" | "weekly">("weekly");
 
@@ -213,51 +217,42 @@ export function CalendarPage() {
     );
   }, [data.employees, demo.branchId]);
 
-  // Seçili tarihin Date objesi
-  const currentDate = useMemo(
-    () => parseDateISO(selectedDateStr),
+  // Seçili tarihin takvim metası
+  const currentDateMeta = useMemo(
+    () => getCalendarDateMeta(selectedDateStr),
     [selectedDateStr],
   );
 
   // Haftalık Görünüm İçin 7 Günün Hesaplanması (Pazartesi başlangıçlı ISO Hafta)
   const weekDays = useMemo(() => {
-    const d = new Date(currentDate);
-    const dayOfWeek = d.getDay(); // 0: Pazar, 1: Pazartesi, ...
-    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const monday = new Date(d);
-    monday.setDate(d.getDate() + diffToMonday);
-
-    const todayStr = formatDateISO(new Date());
-
-    return Array.from({ length: 7 }, (_, i) => {
-      const dayDate = new Date(monday);
-      dayDate.setDate(monday.getDate() + i);
-      const dateStr = formatDateISO(dayDate);
+    const todayStr = getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE);
+    return getWeekDates(selectedDateStr).map((dateStr) => {
+      const meta = getCalendarDateMeta(dateStr);
       return {
         dateStr,
-        dateObj: dayDate,
-        dayNum: dayDate.getDate(),
-        monthNum: dayDate.getMonth(),
-        monthName: MONTH_NAMES_TR[dayDate.getMonth()],
-        dayName: DAY_NAMES_TR[dayDate.getDay()],
-        shortDay: SHORT_DAY_NAMES_TR[dayDate.getDay()],
+        year: meta.year,
+        dayNum: meta.dayNum,
+        monthNum: meta.monthIndex,
+        monthName: MONTH_NAMES_TR[meta.monthIndex],
+        dayName: DAY_NAMES_TR[meta.dayOfWeek],
+        shortDay: SHORT_DAY_NAMES_TR[meta.dayOfWeek],
         isToday: dateStr === todayStr,
         isSelected: dateStr === selectedDateStr,
       };
     });
-  }, [currentDate, selectedDateStr]);
+  }, [selectedDateStr]);
 
-  // Randevuları Tarih ve Saat Dilimine Göre İndeksle
+  // Randevuları Tarih ve Saat Dilimine Göre İndeksle (Şube Saat Diliminde)
   // Key: "YYYY-MM-DD:HH"
   const { appointmentSlotMap, technicianConflictMap } = useMemo(() => {
     const slotMap = new Map<string, typeof branchAppointments[number][]>();
     const techSchedule = new Map<string, typeof branchAppointments[number][]>();
 
     for (const appt of branchAppointments) {
-      if (!appt.at) continue;
-      const dateKey = appt.at.slice(0, 10);
-      const hourNum = parseInt(appt.at.slice(11, 13), 10);
-      if (isNaN(hourNum)) continue;
+      const parts = getBranchParts(appt.at);
+      if (!parts) continue;
+      const dateKey = parts.dateStr;
+      const hourNum = parts.hour;
 
       const slotKey = `${dateKey}:${hourNum}`;
       const existing = slotMap.get(slotKey) || [];
@@ -348,10 +343,11 @@ export function CalendarPage() {
         for (const other of branchAppointments) {
           if (other.id === apptId || other.status === "İptal") continue;
           if (other.technicianId !== appt.technicianId) continue;
-          if (!other.at || other.at.slice(0, 10) !== targetDateStr) continue;
+          const otherParts = getBranchParts(other.at);
+          if (!otherParts || otherParts.dateStr !== targetDateStr) continue;
 
-          const otherHour = parseInt(other.at.slice(11, 13), 10) || 0;
-          const otherMin = parseInt(other.at.slice(14, 16), 10) || 0;
+          const otherHour = otherParts.hour;
+          const otherMin = otherParts.minute;
           const otherDuration = other.durationMinutes || 60;
 
           const otherStart = otherHour * 60 + otherMin;
@@ -362,7 +358,7 @@ export function CalendarPage() {
             const techName = data.employees.find((e) => e.id === appt.technicianId)?.name || "Usta";
             return {
               hasConflict: true,
-              reason: `${techName} bu saat aralığında (${other.at.slice(11, 16)}) başka bir randevuda görevli!`,
+              reason: `${techName} bu saat aralığında (${otherParts.timeStr}) başka bir randevuda görevli!`,
             };
           }
         }
@@ -456,32 +452,41 @@ export function CalendarPage() {
           // Başarılı Taşıma Kaydı
           const dateStr = dragTargetSlot.dateStr;
           const timeStr = `${dragTargetSlot.hour.toString().padStart(2, "0")}:${dragTargetSlot.minute.toString().padStart(2, "0")}`;
-          const newAt = `${dateStr}T${timeStr}`;
+          const startDate = zonedWallClockToDate(
+            dateStr,
+            timeStr,
+            DEFAULT_BRANCH_TIMEZONE,
+          );
+          if (startDate) {
+            const curAppt = branchAppointments.find((a) => a.id === activeDragId);
+            const duration = curAppt?.durationMinutes || 60;
+            const endDate = new Date(startDate.getTime() + duration * 60000);
 
-          const curAppt = branchAppointments.find((a) => a.id === activeDragId);
-          const duration = curAppt?.durationMinutes || 60;
-          const startDate = new Date(newAt);
-          const endDate = new Date(startDate.getTime() + duration * 60000);
+            demo.updateAppointment(activeDragId, {
+              at: startDate.toISOString(),
+              endAt: endDate.toISOString(),
+              durationMinutes: duration,
+            });
 
-          demo.updateAppointment(activeDragId, {
-            at: newAt,
-            endAt: endDate.toISOString(),
-            durationMinutes: duration,
-          });
-
-          showDragToast(`Randevu ${dateStr} saat ${timeStr}'e başarıyla taşındı.`);
+            showDragToast(`Randevu ${dateStr} saat ${timeStr}'e başarıyla taşındı.`);
+          }
         }
       } else if (dragType === "resize" && resizeDuration && activeDragId) {
         const curAppt = branchAppointments.find((a) => a.id === activeDragId);
-        if (curAppt && curAppt.at) {
-          const startDate = new Date(curAppt.at);
+        const curParts = getBranchParts(curAppt?.at);
+        const startDate = curAppt?.at
+          ? parseZonedDateTime(curAppt.at, DEFAULT_BRANCH_TIMEZONE)
+          : null;
+        if (curAppt && curParts && startDate) {
           const endDate = new Date(startDate.getTime() + resizeDuration * 60000);
 
-          const startHour = parseInt(curAppt.at.slice(11, 13), 10) || 0;
-          const startMin = parseInt(curAppt.at.slice(14, 16), 10) || 0;
-          const dateKey = curAppt.at.slice(0, 10);
-
-          const conflictCheck = checkAppointmentConflict(activeDragId, dateKey, startHour, startMin, resizeDuration);
+          const conflictCheck = checkAppointmentConflict(
+            activeDragId,
+            curParts.dateStr,
+            curParts.hour,
+            curParts.minute,
+            resizeDuration,
+          );
           if (conflictCheck.hasConflict) {
             showDragToast(conflictCheck.reason || "Süre uzatımı çakışmaya neden oldu!", true);
           } else {
@@ -583,19 +588,19 @@ export function CalendarPage() {
 
   // Navigasyon Fonksiyonları
   const handlePrev = () => {
-    const d = new Date(currentDate);
-    d.setDate(d.getDate() - (viewMode === "weekly" ? 7 : 1));
-    setSelectedDateStr(formatDateISO(d));
+    setSelectedDateStr(
+      shiftCalendarDate(selectedDateStr, -(viewMode === "weekly" ? 7 : 1)),
+    );
   };
 
   const handleNext = () => {
-    const d = new Date(currentDate);
-    d.setDate(d.getDate() + (viewMode === "weekly" ? 7 : 1));
-    setSelectedDateStr(formatDateISO(d));
+    setSelectedDateStr(
+      shiftCalendarDate(selectedDateStr, viewMode === "weekly" ? 7 : 1),
+    );
   };
 
   const handleToday = () => {
-    setSelectedDateStr(formatDateISO(new Date()));
+    setSelectedDateStr(getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE));
   };
 
   // Boş Saate Tıklayarak Yeni Randevu Açma
@@ -638,10 +643,18 @@ export function CalendarPage() {
       return;
     }
 
-    const atISO = `${newModalDate}T${newModalHour.slice(0, 5)}`;
+    const startDate = zonedWallClockToDate(
+      newModalDate,
+      newModalHour.slice(0, 5),
+      DEFAULT_BRANCH_TIMEZONE,
+    );
+    if (!startDate) {
+      setFormError("Tarih veya saat geçersiz.");
+      return;
+    }
     const success = demo.addAppointment(
       newSelectedVehicleId,
-      atISO,
+      startDate.toISOString(),
       newNote.trim() ||
         `${demo.activeBranchProfile?.name ?? demo.activeTenantInfo?.branchName ?? "Servis"} Randevusu`,
       newTechnicianId || undefined,
@@ -675,9 +688,9 @@ export function CalendarPage() {
 
   const handleStartDrawerEdit = () => {
     if (!activeDetailAppt) return;
-    const at = activeDetailAppt.appointment.at || "";
-    setEditDate(at.slice(0, 10));
-    setEditTime(at.slice(11, 16) || "09:00");
+    const parts = getBranchParts(activeDetailAppt.appointment.at);
+    setEditDate(parts?.dateStr || getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE));
+    setEditTime(parts?.timeStr || "09:00");
     setEditTechId(activeDetailAppt.appointment.technicianId || "");
     setEditNote(activeDetailAppt.appointment.note || "");
     setEditStatus(activeDetailAppt.appointment.status || "Planlandı");
@@ -692,9 +705,14 @@ export function CalendarPage() {
   const handleSaveDrawerEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAppointmentId) return;
-    const newAt = `${editDate}T${editTime.slice(0, 5)}`;
+    const startDate = zonedWallClockToDate(
+      editDate,
+      editTime.slice(0, 5),
+      DEFAULT_BRANCH_TIMEZONE,
+    );
+    if (!startDate) return;
     demo.updateAppointment(selectedAppointmentId, {
-      at: newAt,
+      at: startDate.toISOString(),
       technicianId: editTechId,
       note: editNote.trim(),
       status: editStatus,
@@ -721,15 +739,25 @@ export function CalendarPage() {
   const activePeriodAppointments = useMemo(() => {
     if (viewMode === "daily") {
       return branchAppointments.filter(
-        (a) => a.at && a.at.slice(0, 10) === selectedDateStr,
+        (a) => getBranchParts(a.at)?.dateStr === selectedDateStr,
       );
     } else {
       const datesInWeek = new Set(weekDays.map((w) => w.dateStr));
-      return branchAppointments.filter(
-        (a) => a.at && datesInWeek.has(a.at.slice(0, 10)),
-      );
+      return branchAppointments.filter((a) => {
+        const dateStr = getBranchParts(a.at)?.dateStr;
+        return Boolean(dateStr && datesInWeek.has(dateStr));
+      });
     }
   }, [branchAppointments, viewMode, selectedDateStr, weekDays]);
+
+  const visibleGridHours = useMemo(() => {
+    const set = new Set<number>(HOURS);
+    for (const appt of activePeriodAppointments) {
+      const parts = getBranchParts(appt.at);
+      if (parts) set.add(parts.hour);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [activePeriodAppointments]);
 
   const stats = useMemo(() => {
     const total = activePeriodAppointments.length;
@@ -752,14 +780,13 @@ export function CalendarPage() {
   // Seçili Tarih Formatı (Türkçe Başlık)
   const headerDateLabel = useMemo(() => {
     if (viewMode === "daily") {
-      const d = currentDate;
-      return `${d.getDate()} ${MONTH_NAMES_TR[d.getMonth()]} ${d.getFullYear()}, ${DAY_NAMES_TR[d.getDay()]}`;
+      return `${currentDateMeta.dayNum} ${MONTH_NAMES_TR[currentDateMeta.monthIndex]} ${currentDateMeta.year}, ${DAY_NAMES_TR[currentDateMeta.dayOfWeek]}`;
     } else {
       const first = weekDays[0];
       const last = weekDays[6];
-      return `${first.dayNum} ${first.monthName} - ${last.dayNum} ${last.monthName} ${last.dateObj.getFullYear()}`;
+      return `${first.dayNum} ${first.monthName} - ${last.dayNum} ${last.monthName} ${last.year}`;
     }
-  }, [viewMode, currentDate, weekDays]);
+  }, [viewMode, currentDateMeta, weekDays]);
 
   // Filtrelenmiş Araç Arama Listesi (Yeni Randevu Modalı)
   const filteredVehicles = useMemo(() => {
@@ -908,8 +935,9 @@ export function CalendarPage() {
       {/* Mobil Yatay Gün Şeridi */}
       <div className="calendar-mobile-day-strip">
         {weekDays.map((day) => {
-          const hasAppts = (appointmentSlotMap.size > 0 &&
-            HOURS.some((h) => appointmentSlotMap.has(`${day.dateStr}:${h}`)));
+          const hasAppts =
+            appointmentSlotMap.size > 0 &&
+            ALL_DAY_HOURS.some((h) => appointmentSlotMap.has(`${day.dateStr}:${h}`));
 
           return (
             <button
@@ -957,8 +985,8 @@ export function CalendarPage() {
                 </div>
               ))}
 
-              {/* Saat Satırları (08:00 - 19:00) */}
-              {HOURS.map((hour) => {
+              {/* Saat Satırları */}
+              {visibleGridHours.map((hour) => {
                 const hourFormatted = formatTimeHour(hour);
 
                 return (
@@ -1049,7 +1077,7 @@ export function CalendarPage() {
                                   >
                                     <div className="calendar-card-head">
                                       <span className="calendar-card-time">
-                                        {appt.at?.slice(11, 16)}
+                                        {getBranchParts(appt.at)?.timeStr ?? appt.at}
                                         {duration !== 60 && (
                                           <span className="text-[10px] opacity-75 font-normal ml-1">
                                             ({duration} dk)
@@ -1106,7 +1134,7 @@ export function CalendarPage() {
           ) : (
             /* ================= GÜNLÜK GÖRÜNÜM ================= */
             <div className="calendar-daily-table">
-              {HOURS.map((hour) => {
+              {visibleGridHours.map((hour) => {
                 const hourFormatted = formatTimeHour(hour);
                 const slotKey = `${selectedDateStr}:${hour}`;
                 const apptsInSlot = appointmentSlotMap.get(slotKey) || [];
@@ -1194,7 +1222,7 @@ export function CalendarPage() {
                                   <div className="flex items-center gap-2">
                                     <Clock size={13} />
                                     <span className="font-mono font-bold text-xs">
-                                      {appt.at?.slice(11, 16)}
+                                      {getBranchParts(appt.at)?.timeStr ?? appt.at}
                                       {duration !== 60 && (
                                         <span className="text-[10px] opacity-75 font-normal ml-1">
                                           ({duration} dk)
@@ -1324,11 +1352,18 @@ export function CalendarPage() {
                         value={editTime}
                         onChange={(e) => setEditTime(e.target.value)}
                       >
-                        {HOURS.map((h) => (
-                          <option key={h} value={formatTimeHour(h)}>
-                            {formatTimeHour(h)}
-                          </option>
-                        ))}
+                        {(() => {
+                          const opts = ALL_DAY_HOURS.map((h) => formatTimeHour(h));
+                          if (editTime && !opts.includes(editTime)) {
+                            opts.push(editTime);
+                            opts.sort();
+                          }
+                          return opts.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ));
+                        })()}
                       </select>
                     </div>
                   </div>
@@ -1423,9 +1458,11 @@ export function CalendarPage() {
                     </div>
                     <div className="calendar-drawer-field-row">
                       <span className="calendar-drawer-field-label">Araç</span>
-                      <span className="calendar-drawer-field-value">
-                        {activeDetailAppt.vehicle?.brand}{" "}
-                        {activeDetailAppt.vehicle?.model}{" "}
+                    <span className="calendar-drawer-field-value">
+                        {formatVehicleMakeModel(
+                          activeDetailAppt.vehicle?.brand,
+                          activeDetailAppt.vehicle?.model,
+                        )}{" "}
                         {activeDetailAppt.vehicle?.year}
                       </span>
                     </div>
@@ -1459,22 +1496,35 @@ export function CalendarPage() {
                     <div className="calendar-drawer-field-row">
                       <span className="calendar-drawer-field-label">Tarih</span>
                       <span className="calendar-drawer-field-value">
-                        {activeDetailAppt.appointment.at?.slice(0, 10)}
+                        {getBranchParts(activeDetailAppt.appointment.at)?.dateStr ?? "—"}
                       </span>
                     </div>
                     <div className="calendar-drawer-field-row">
                       <span className="calendar-drawer-field-label">Saat</span>
                       <span className="calendar-drawer-field-value font-mono">
-                        {activeDetailAppt.appointment.at?.slice(11, 16)} –{" "}
-                        {activeDetailAppt.appointment.endAt
-                          ? activeDetailAppt.appointment.endAt.slice(11, 16)
-                          : formatTimeHour(
-                              parseInt(
-                                activeDetailAppt.appointment.at?.slice(11, 13) ||
-                                  "9",
-                                10,
-                              ) + 1,
-                            )}
+                        {(() => {
+                          const startParts = getBranchParts(activeDetailAppt.appointment.at);
+                          const durationMins = activeDetailAppt.appointment.durationMinutes || 60;
+                          const endFromAppt = activeDetailAppt.appointment.endAt
+                            ? getBranchParts(activeDetailAppt.appointment.endAt)
+                            : null;
+                          const fallbackEnd = activeDetailAppt.appointment.at
+                            ? (() => {
+                                const dt = parseZonedDateTime(
+                                  activeDetailAppt.appointment.at,
+                                  DEFAULT_BRANCH_TIMEZONE,
+                                );
+                                return dt
+                                  ? getZonedParts(
+                                      new Date(dt.getTime() + durationMins * 60000),
+                                      DEFAULT_BRANCH_TIMEZONE,
+                                    )
+                                  : null;
+                              })()
+                            : null;
+                          const endParts = endFromAppt ?? fallbackEnd;
+                          return `${startParts?.timeStr ?? "—"} – ${endParts?.timeStr ?? "—"}`;
+                        })()}
                         <span className="ml-1 text-slate-500 font-normal">
                           ({activeDetailAppt.appointment.durationMinutes || 60} dk)
                         </span>
@@ -1500,7 +1550,11 @@ export function CalendarPage() {
                               onClick={() => {
                                 const at = activeDetailAppt.appointment.at;
                                 if (!at) return;
-                                const startDate = new Date(at);
+                                const startDate = parseZonedDateTime(
+                                  at,
+                                  DEFAULT_BRANCH_TIMEZONE,
+                                );
+                                if (!startDate) return;
                                 const endDate = new Date(startDate.getTime() + mins * 60000);
                                 demo.updateAppointment(activeDetailAppt.appointment.id, {
                                   durationMinutes: mins,
@@ -1678,7 +1732,7 @@ export function CalendarPage() {
                     value={newModalHour}
                     onChange={(e) => setNewModalHour(e.target.value)}
                   >
-                    {HOURS.map((h) => (
+                    {ALL_DAY_HOURS.map((h) => (
                       <option key={h} value={formatTimeHour(h)}>
                         {formatTimeHour(h)}
                       </option>
@@ -1902,7 +1956,7 @@ export function CalendarPage() {
           ) : (
             <div className="calendar-drag-ghost-target-time">
               <Clock size={11} />
-              <span>{draggingAppt.appointment.at?.slice(11, 16)}</span>
+              <span>{getBranchParts(draggingAppt.appointment.at)?.timeStr ?? ""}</span>
             </div>
           )}
 

@@ -8,12 +8,25 @@ import { EntryForm } from "@/components/modules/module-ui";
 import { readPhoto } from "@/lib/photo-file";
 import { money, nowTimeLabel, type WorkOrder } from "@/lib/demo-data";
 import {
+  persistAddWorkOrderPhotoAction,
   persistUseInventoryPartAction,
   persistWorkOrderLaborAction,
 } from "@/app/app/actions";
 
 export function LaborEntry({ order }: { order: WorkOrder }) {
   const demo = useDemo();
+  if (order.status === "CANCELLED") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled
+        title="İptal edilmiş iş emrine işçilik eklenemez"
+      >
+        İşçilik Ekle
+      </Button>
+    );
+  }
   return (
     <EntryForm
       title="İşçilik Ekle"
@@ -55,7 +68,12 @@ export function LaborEntry({ order }: { order: WorkOrder }) {
             ],
             total: res.data.grandTotal,
             quoteRevision: order.quoteRevision + 1,
-            quoteStatus: "PENDING_APPROVAL",
+            quoteStatus:
+              order.approval === "APPROVED"
+                ? (order.quoteStatus ?? "APPROVED")
+                : order.quoteStatus === "DRAFT"
+                  ? "DRAFT"
+                  : "PENDING_APPROVAL",
             timeline: [
               ...order.timeline,
               {
@@ -75,8 +93,13 @@ export function LaborEntry({ order }: { order: WorkOrder }) {
           ],
           total: Math.round((order.total + amount) * 100) / 100,
           quoteRevision: order.quoteRevision + 1,
-          quoteStatus: "PENDING_APPROVAL",
-          approval: "PENDING",
+          quoteStatus:
+            order.approval === "APPROVED"
+              ? (order.quoteStatus ?? "APPROVED")
+              : order.quoteStatus === "DRAFT"
+                ? "DRAFT"
+                : "PENDING_APPROVAL",
+          approval: order.approval === "APPROVED" ? "APPROVED" : "PENDING",
           timeline: [
             ...order.timeline,
             {
@@ -101,6 +124,18 @@ export function PartEntry({
 }) {
   const demo = useDemo();
   const { data, update } = useOperations();
+  if (order.status === "CANCELLED") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled
+        title="İptal edilmiş iş emrine parça eklenemez"
+      >
+        Parça Ekle
+      </Button>
+    );
+  }
   const parts = data.parts.filter(
     (p) =>
       p.branchId === order.branchId && !order.parts.some((x) => x.id === p.id),
@@ -197,7 +232,12 @@ export function PartEntry({
             ],
             total: res.data.grandTotal,
             quoteRevision: order.quoteRevision + 1,
-            quoteStatus: "PENDING_APPROVAL",
+            quoteStatus:
+              order.approval === "APPROVED"
+                ? (order.quoteStatus ?? "APPROVED")
+                : order.quoteStatus === "DRAFT"
+                  ? "DRAFT"
+                  : "PENDING_APPROVAL",
             timeline: [
               ...order.timeline,
               {
@@ -250,8 +290,13 @@ export function PartEntry({
           ],
           total: Math.round((order.total + part.price * quantity) * 100) / 100,
           quoteRevision: order.quoteRevision + 1,
-          quoteStatus: "PENDING_APPROVAL",
-          approval: "PENDING",
+          quoteStatus:
+            order.approval === "APPROVED"
+              ? (order.quoteStatus ?? "APPROVED")
+              : order.quoteStatus === "DRAFT"
+                ? "DRAFT"
+                : "PENDING_APPROVAL",
+          approval: order.approval === "APPROVED" ? "APPROVED" : "PENDING",
           timeline: [
             ...order.timeline,
             {
@@ -281,7 +326,7 @@ export function ConsumePart({
   const [busy, setBusy] = useState(false);
   const line = order.parts.find((p) => p.id === partId)!;
   const part = data.parts.find((p) => p.id === partId);
-  if (!part || line.state !== "RESERVED") return null;
+  if (!part || line.state !== "RESERVED" || order.status === "CANCELLED") return null;
   return (
     <Button
       variant="outline"
@@ -407,6 +452,17 @@ export function PartRequestEntry({
 }) {
   const demo = useDemo();
   const { data } = useOperations();
+  if (order.status === "CANCELLED") {
+    return (
+      <Button
+        variant="outline"
+        disabled
+        title="İptal edilmiş iş emri için yeni parça talebi oluşturulamaz"
+      >
+        <PackagePlus size={16} /> Parça Talebi
+      </Button>
+    );
+  }
   const vehicle = demo.vehicleFor(order);
   const technician = demo.technicianFor(order.technicianId);
   const branchParts = data.parts.filter((p) => p.branchId === order.branchId);
@@ -475,6 +531,7 @@ export function PhotoEntry({ order }: { order: WorkOrder }) {
     ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  if (order.status === "CANCELLED") return null;
   return (
     <div>
       <Button
@@ -483,7 +540,7 @@ export function PhotoEntry({ order }: { order: WorkOrder }) {
         onClick={() => ref.current?.click()}
       >
         <Camera size={17} />
-        {busy ? "İşleniyor…" : "Fotoğraf Ekle"}
+        {busy ? "Kaydediliyor…" : "Fotoğraf Ekle"}
       </Button>
       <input
         hidden
@@ -510,6 +567,40 @@ export function PhotoEntry({ order }: { order: WorkOrder }) {
           setBusy(true);
           try {
             const dataUrl = await readPhoto(file);
+            const area = `İşlem ${(order.intake?.photos.length ?? 0) + 1}`;
+            if (!demo.isDemo) {
+              const res = await persistAddWorkOrderPhotoAction({
+                workOrderId: order.id,
+                area,
+                name: file.name,
+                dataUrl,
+              });
+              if (!res.ok) {
+                setError(res.error);
+                demo.announce(res.error);
+                return;
+              }
+              demo.updateOrder(order.id, {
+                intake: {
+                  damage: order.intake?.damage ?? "",
+                  keyCount: order.intake?.keyCount,
+                  leftItems: order.intake?.leftItems,
+                  inspection: order.intake?.inspection,
+                  checklist: order.intake?.checklist ?? {},
+                  photos: [...(order.intake?.photos ?? []), res.data.photo],
+                },
+                timeline: [
+                  ...order.timeline,
+                  {
+                    id: res.data.timelineId || crypto.randomUUID(),
+                    time: nowTimeLabel(),
+                    text: res.data.description || "İş emri fotoğrafı eklendi",
+                  },
+                ],
+              });
+              demo.announce("Fotoğraf veritabanına kaydedildi.");
+              return;
+            }
             demo.updateOrder(order.id, {
               intake: {
                 damage: order.intake?.damage ?? "",
@@ -520,7 +611,7 @@ export function PhotoEntry({ order }: { order: WorkOrder }) {
                 photos: [
                   ...(order.intake?.photos ?? []),
                   {
-                    area: `İşlem ${(order.intake?.photos.length ?? 0) + 1}`,
+                    area,
                     name: file.name,
                     dataUrl,
                   },
@@ -537,7 +628,7 @@ export function PhotoEntry({ order }: { order: WorkOrder }) {
             });
             demo.announce("Fotoğraf eklendi.");
           } catch {
-            setError("Fotoğraf okunamadı. Başka bir dosya seçin.");
+            setError("Fotoğraf okunamadı veya kaydedilemedi. Başka bir dosya seçin.");
           } finally {
             setBusy(false);
           }

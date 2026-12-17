@@ -13,6 +13,7 @@ import {
 import {
   allowedTransitions,
   branchName,
+  collectibleOpenBalance,
   statuses,
   vehicles as initialVehicles,
   formatPlate,
@@ -41,6 +42,11 @@ import {
   type NewRecordInput,
 } from "@/lib/intake-data";
 
+import {
+  DEFAULT_BRANCH_TIMEZONE,
+  parseZonedDateTime,
+  toZonedIsoString,
+} from "@/lib/timezone";
 import {
   useLocalRepository,
   getStorageScope,
@@ -211,7 +217,7 @@ type DemoContextValue = {
   orders: readonly WorkOrder[];
   branchId: BranchId;
   setBranchId: (id: BranchId) => void;
-  changeStatus: (id: string, status: WorkOrderStatus) => void;
+  changeStatus: (id: string, status: WorkOrderStatus) => Promise<boolean>;
   quickTechnicianAction: (
     id: string,
     status: WorkOrderStatus,
@@ -542,6 +548,7 @@ function DemoState({
   const ordersRef = useRef(orders);
   const appointmentsRef = useRef(demoAppointments);
   const operationsRef = useRef(operations);
+  const statusInFlightRef = useRef<Set<string>>(new Set());
   const vehicleMapRef = useRef(vehicleMap);
   const customerMapRef = useRef(customerMap);
   const technicianMapRef = useRef(technicianMap);
@@ -1134,7 +1141,7 @@ function DemoState({
           order.status === "CANCELLED" ||
           !Number.isFinite(amount) ||
           amount <= 0 ||
-          amount > Math.round((order.total - order.paid) * 100) / 100
+          amount > collectibleOpenBalance(order)
         )
           return current;
         success = true;
@@ -1194,23 +1201,53 @@ function DemoState({
         return;
       }
       const prev = appointmentsRef.current;
+      const existing = prev.find((a) => a.id === id);
+      if (!existing) return;
+
+      const rawAt =
+        typeof values.at === "string" ? values.at : existing.at;
+      const normalizedAtIso =
+        toZonedIsoString(rawAt, DEFAULT_BRANCH_TIMEZONE) ?? existing.at;
+      const nextDuration =
+        typeof values.durationMinutes === "number" && values.durationMinutes >= 15
+          ? Math.round(values.durationMinutes)
+          : existing.durationMinutes || 60;
+      const parsedStart = parseZonedDateTime(normalizedAtIso, DEFAULT_BRANCH_TIMEZONE);
+      const computedEndAt = parsedStart
+        ? new Date(parsedStart.getTime() + nextDuration * 60_000).toISOString()
+        : typeof values.endAt === "string"
+          ? values.endAt
+          : existing.endAt;
+
+      const normalizedValues: Record<string, unknown> = {
+        ...values,
+        at: normalizedAtIso,
+        durationMinutes: nextDuration,
+        ...(computedEndAt ? { endAt: computedEndAt } : {}),
+      };
+
       setAppointments((current) =>
         current.map((a) => {
           if (a.id !== id) return a;
-          const updated = { ...a, ...values, updatedAt: new Date().toISOString() };
+          const updated = {
+            ...a,
+            ...normalizedValues,
+            updatedAt: new Date().toISOString(),
+          };
           return updated;
         }),
       );
-      if (!isDemoMode && serverBackendReady && typeof values.at === "string") {
+      if (!isDemoMode && serverBackendReady) {
         void persistMoveAppointmentAction({
           appointmentId: id,
-          startsAt: values.at,
-          durationMinutes:
-            typeof values.durationMinutes === "number"
-              ? values.durationMinutes
-              : undefined,
+          startsAt: normalizedAtIso,
+          durationMinutes: nextDuration,
           staffMemberId:
-            typeof values.technicianId === "string" ? values.technicianId : undefined,
+            typeof values.technicianId === "string"
+              ? values.technicianId
+              : values.technicianId === null
+                ? null
+                : undefined,
           status: typeof values.status === "string" ? values.status : undefined,
           serviceNote: typeof values.note === "string" ? values.note : undefined,
         }).then((res) => {
@@ -1271,19 +1308,20 @@ function DemoState({
         );
         return false;
       }
-      if (
-        !vehicleMapRef.current.has(vehicleId) ||
-        !Number.isFinite(Date.parse(at))
-      )
+      const startDate = parseZonedDateTime(at, DEFAULT_BRANCH_TIMEZONE);
+      if (!vehicleMapRef.current.has(vehicleId) || !startDate) {
         return false;
+      }
+      const normalizedAtIso = startDate.toISOString();
       if (
-        appointmentsRef.current.some(
-          (a) => a.vehicleId === vehicleId && a.at === at,
-        )
+        appointmentsRef.current.some((a) => {
+          if (a.vehicleId !== vehicleId || a.status === "İptal") return false;
+          const existingIso = toZonedIsoString(a.at, DEFAULT_BRANCH_TIMEZONE);
+          return existingIso === normalizedAtIso;
+        })
       )
         return false;
       const duration = durationMinutes && durationMinutes >= 15 ? durationMinutes : 60;
-      const startDate = new Date(at);
       const endDate = new Date(startDate.getTime() + duration * 60000);
       const prev = appointmentsRef.current;
       const tempId = crypto.randomUUID();
@@ -1292,7 +1330,7 @@ function DemoState({
         {
           id: tempId,
           vehicleId,
-          at,
+          at: normalizedAtIso,
           durationMinutes: duration,
           endAt: endDate.toISOString(),
           updatedAt: new Date().toISOString(),
@@ -1305,10 +1343,11 @@ function DemoState({
       if (!isDemoMode && serverBackendReady) {
         const veh = vehicleMapRef.current.get(vehicleId);
         void persistAppointmentAction({
+          id: tempId,
           vehicleId,
           customerId: veh?.customerId,
           staffMemberId: technicianId || null,
-          startsAt: startDate.toISOString(),
+          startsAt: normalizedAtIso,
           durationMinutes: duration,
           serviceNote: note.trim(),
           status: status || "Planlandı",
@@ -2101,6 +2140,7 @@ function DemoState({
       if (!ordersRef.current.some((o) => o.id === realId)) {
         const order: WorkOrder = {
           id: realId,
+          orderNumber: payload.workOrder?.order_number,
           vehicleId: vehicle.id,
           customerId: vehicle.customerId,
           branchId,
@@ -2179,103 +2219,120 @@ function DemoState({
   );
 
   const changeStatus = useCallback(
-    (id: string, status: WorkOrderStatus) => {
+    async (id: string, status: WorkOrderStatus): Promise<boolean> => {
       if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. İş emri durumu güncellenemedi.",
         );
-        return;
+        return false;
+      }
+      if (statusInFlightRef.current.has(id)) {
+        return false;
       }
       const prevOrders = ordersRef.current;
-      const currentOrder = ordersRef.current.find((order) => order.id === id);
+      const prevVehicles = vehiclesRef.current;
+      const currentOrder = prevOrders.find((order) => order.id === id);
       if (
-        status === "DELIVERED" &&
-        currentOrder &&
-        allowedTransitions[currentOrder.status].includes(status)
+        !currentOrder ||
+        currentOrder.status === status ||
+        !allowedTransitions[currentOrder.status].includes(status) ||
+        (currentOrder.status === "AWAITING_APPROVAL" &&
+          status === "IN_PROGRESS" &&
+          currentOrder.approval !== "APPROVED")
       ) {
-        setVehicles((current) =>
-          current.map((vehicle) =>
-            vehicle.id === currentOrder.vehicleId
-              ? {
-                  ...vehicle,
-                  lastService: {
-                    date: new Date().toLocaleDateString("tr-TR", {
-                      day: "numeric",
-                      month: "long",
-                      year: "numeric",
-                    }),
-                    title:
-                      currentOrder.labor.map((line) => line.name).join(", ") ||
-                      currentOrder.complaint,
-                    mileage: currentOrder.intakeMileage ?? vehicle.mileage ?? 0,
-                  },
-                }
-              : vehicle,
-          ),
-        );
+        return false;
       }
-      const statusTimelineText: Record<WorkOrderStatus, string> = {
-        RECEIVED: "Araç kabul edildi",
-        DIAGNOSIS: "Teşhis başladı · Durum: Arıza Tespiti",
-        AWAITING_APPROVAL:
-          "Teklif müşteriye sunuldu · Durum: Müşteri Onayı Bekleniyor",
-        IN_PROGRESS: "İşlem başladı · Durum: İşlemde",
-        WAITING_PARTS: "Parça bekleniyor · Durum: Parça Bekleniyor",
-        QUALITY_CONTROL: "İşlem tamamlandı · Son kontrol yapıldı",
-        READY: "Son kontrol tamamlandı · Araç hazır",
-        DELIVERED: "Araç teslim edildi",
-        CANCELLED: "İş emri iptal edildi",
-      };
-      setOrders((current) =>
-        current.map((order) => {
-          if (
-            order.id !== id ||
-            !allowedTransitions[order.status].includes(status) ||
-            (order.status === "AWAITING_APPROVAL" &&
-              status === "IN_PROGRESS" &&
-              order.approval !== "APPROVED")
-          )
-            return order;
-          return {
-            ...order,
-            completedAt:
-              status === "DELIVERED"
-                ? new Date().toISOString()
-                : order.completedAt,
+      statusInFlightRef.current.add(id);
+      try {
+        if (status === "DELIVERED") {
+          setVehicles((current) =>
+            current.map((vehicle) =>
+              vehicle.id === currentOrder.vehicleId
+                ? {
+                    ...vehicle,
+                    lastService: {
+                      date: new Date().toLocaleDateString("tr-TR", {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                      }),
+                      title:
+                        currentOrder.labor.map((line) => line.name).join(", ") ||
+                        currentOrder.complaint,
+                      mileage: currentOrder.intakeMileage ?? vehicle.mileage ?? 0,
+                    },
+                  }
+                : vehicle,
+            ),
+          );
+        }
+        const statusTimelineText: Record<WorkOrderStatus, string> = {
+          RECEIVED: "Araç kabul edildi",
+          DIAGNOSIS: "Teşhis başladı · Durum: Arıza Tespiti",
+          AWAITING_APPROVAL:
+            "Teklif müşteriye sunuldu · Durum: Müşteri Onayı Bekleniyor",
+          IN_PROGRESS: "İşlem başladı · Durum: İşlemde",
+          WAITING_PARTS: "Parça bekleniyor · Durum: Parça Bekleniyor",
+          QUALITY_CONTROL: "İşlem tamamlandı · Son kontrol yapıldı",
+          READY: "Son kontrol tamamlandı · Araç hazır",
+          DELIVERED: "Araç teslim edildi",
+          CANCELLED: "İş emri iptal edildi",
+        };
+        setOrders((current) =>
+          current.map((order) => {
+            if (
+              order.id !== id ||
+              order.status === status ||
+              !allowedTransitions[order.status].includes(status) ||
+              (order.status === "AWAITING_APPROVAL" &&
+                status === "IN_PROGRESS" &&
+                order.approval !== "APPROVED")
+            )
+              return order;
+            return {
+              ...order,
+              completedAt:
+                status === "DELIVERED"
+                  ? new Date().toISOString()
+                  : order.completedAt,
+              status,
+              quoteStatus:
+                status === "AWAITING_APPROVAL"
+                  ? "PENDING_APPROVAL"
+                  : order.quoteStatus,
+              updatedLabel: "Az önce",
+              stageDuration: "Az önce",
+              timeline: [
+                ...order.timeline,
+                {
+                  id: `demo-${order.timeline.length}-${crypto.randomUUID()}`,
+                  time: nowTimeLabel(),
+                  text: statusTimelineText[status],
+                },
+              ],
+            };
+          }),
+        );
+        if (!isDemoMode && serverBackendReady) {
+          const res = await persistWorkOrderStatusAction({
+            workOrderId: id,
             status,
-            quoteStatus:
-              status === "AWAITING_APPROVAL"
-                ? "PENDING_APPROVAL"
-                : order.quoteStatus,
-            updatedLabel: "Az önce",
-            stageDuration: "Az önce",
-            timeline: [
-              ...order.timeline,
-              {
-                id: `demo-${order.timeline.length}-${crypto.randomUUID()}`,
-                time: nowTimeLabel(),
-                text: statusTimelineText[status],
-              },
-            ],
-          };
-        }),
-      );
-      if (!isDemoMode && serverBackendReady) {
-        void persistWorkOrderStatusAction({
-          workOrderId: id,
-          status,
-          description: statusTimelineText[status],
-        }).then((res) => {
+            description: statusTimelineText[status],
+          });
           if (!res.ok) {
             setOrders(prevOrders);
+            setVehicles(prevVehicles);
             announce(res.error);
-          } else {
-            announce(`Durum güncellendi: ${statuses[status].label}.`);
+            return false;
           }
-        });
-        return;
+          announce(`Durum güncellendi: ${statuses[status].label}.`);
+          return true;
+        }
+        announce(`Durum güncellendi: ${statuses[status].label}.`);
+        return true;
+      } finally {
+        statusInFlightRef.current.delete(id);
       }
-      announce(`Durum güncellendi: ${statuses[status].label}.`);
     },
     [canPersistLocally, isDemoMode, serverBackendReady, setVehicles, setOrders, announce],
   );
@@ -2739,16 +2796,23 @@ function DemoState({
           } else if (rejectedCount === items.length && items.length > 0) {
             quoteStatus = "REJECTED";
           }
-          const approvedSum = items
-            .filter((i) => i.status === "APPROVED")
-            .reduce((sum, i) => sum + i.total, 0);
           const targetItem = items.find((i) => i.id === itemId);
+          const prevStatus = order.quoteItems?.find((i) => i.id === itemId)?.status ?? "PENDING";
+          let delta = 0;
+          if (targetItem) {
+            if (prevStatus !== "APPROVED" && nextStatus === "APPROVED") {
+              delta = targetItem.total;
+            } else if (prevStatus === "APPROVED" && nextStatus !== "APPROVED") {
+              delta = -targetItem.total;
+            }
+          }
+          const nextTotal = Math.max(0, Math.round((order.total + delta) * 100) / 100);
           return {
             ...order,
             quoteItems: items,
             quoteStatus,
             approval: approvedCount > 0 && pendingCount === 0 ? "APPROVED" : "PENDING",
-            total: Math.round(approvedSum * 100) / 100,
+            total: nextTotal,
             updatedLabel: "Az önce",
             timeline: [
               ...order.timeline,
@@ -2806,6 +2870,11 @@ function DemoState({
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Parça talebi oluşturulamadı.",
         );
+        return;
+      }
+      const targetOrder = ordersRef.current.find((order) => order.id === orderId);
+      if (!targetOrder || targetOrder.status === "CANCELLED") {
+        announce("İptal edilmiş iş emri için yeni parça talebi oluşturulamaz.");
         return;
       }
       const partName = input.partName.trim();

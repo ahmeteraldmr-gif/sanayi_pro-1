@@ -22,8 +22,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { useOperations } from "@/components/modules/operations-store";
 import { useDemo, useRecentPaths } from "./demo-provider";
-import { defaultAppointmentTime, isActive, money } from "@/lib/demo-data";
+import {
+  collectibleOpenBalance,
+  defaultAppointmentTime,
+  isActive,
+  money,
+  workOrderRef,
+} from "@/lib/demo-data";
 import { PlateScannerModal } from "@/components/plate-reader/plate-scanner-modal";
+import {
+  DEFAULT_BRANCH_TIMEZONE,
+  formatDateTimeInZone,
+} from "@/lib/timezone";
 import { QuickFlowDrawer } from "@/components/app-shell/quick-flow-drawer";
 
 type Action = "menu" | "appointment" | "payment" | "order";
@@ -124,8 +134,7 @@ function QuickActionsDialog({
   const payable = demo.orders.filter(
     (o) =>
       o.branchId === demo.branchId &&
-      o.total > o.paid &&
-      o.status !== "CANCELLED",
+      collectibleOpenBalance(o) > 0,
   );
   const selected = payable.find((o) => o.id === selectedOrder);
   const available = demo.vehicles.filter(
@@ -349,7 +358,7 @@ function QuickActionsDialog({
                     <option value="">İş emri seçin</option>
                     {payable.map((o) => (
                       <option key={o.id} value={o.id}>
-                        {demo.vehicleFor(o).plate} · {money(o.total - o.paid)}
+                        {demo.vehicleFor(o).plate} · {workOrderRef(o)} · {money(collectibleOpenBalance(o))}
                       </option>
                     ))}
                   </select>
@@ -359,7 +368,7 @@ function QuickActionsDialog({
                     <span>
                       {demo.customerFor(selected).name} · Açık bakiye
                     </span>
-                    <strong>{money(selected.total - selected.paid)}</strong>
+                    <strong>{money(collectibleOpenBalance(selected))}</strong>
                   </div>
                 )}
                 <label>
@@ -371,18 +380,8 @@ function QuickActionsDialog({
                     inputMode="decimal"
                     min="0.01"
                     step="0.01"
-                    max={
-                      selected
-                        ? Math.round((selected.total - selected.paid) * 100) /
-                          100
-                        : undefined
-                    }
-                    defaultValue={
-                      selected
-                        ? Math.round((selected.total - selected.paid) * 100) /
-                          100
-                        : ""
-                    }
+                    max={selected ? collectibleOpenBalance(selected) : undefined}
+                    defaultValue={selected ? collectibleOpenBalance(selected) : ""}
                     required
                     placeholder="0,00"
                   />
@@ -469,12 +468,17 @@ function QuickActionsDialog({
                           }
                         </strong>{" "}
                         ·{" "}
-                        {new Date(a.at).toLocaleString("tr-TR", {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatDateTimeInZone(
+                          a.at,
+                          {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          },
+                          "tr-TR",
+                          DEFAULT_BRANCH_TIMEZONE,
+                        )}
                       </p>
                     ))}
                 </div>

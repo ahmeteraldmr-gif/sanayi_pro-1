@@ -477,6 +477,13 @@ describe(
         "Ahmet Yılmaz",
         "İşletme Sahibi",
         async (client, actor) => {
+          // Approve work order before collecting payment (QA-009: unapproved work cannot be collected)
+          await updateWorkOrderQuoteStatus(client, actor, {
+            workOrderId: workOrderAId,
+            status: "APPROVED",
+            channel: "Telefon",
+          });
+
           // Grand total is 4000. Record 2500 first.
           const firstPayment = await recordPayment(client, actor, {
             workOrderId: workOrderAId,

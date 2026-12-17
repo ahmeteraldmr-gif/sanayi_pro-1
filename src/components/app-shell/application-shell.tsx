@@ -40,13 +40,19 @@ import { useOperations } from "@/components/modules/operations-store";
 import { GlobalSearch } from "@/components/search/global-search";
 import {
   branches,
+  collectibleOpenBalance,
   CURRENT_USER,
   deliveryLabel,
   isActive,
   isOverdue,
   money,
   pendingApprovalAmount,
+  workOrderRef,
 } from "@/lib/demo-data";
+import {
+  DEFAULT_BRANCH_TIMEZONE,
+  formatDateTimeInZone,
+} from "@/lib/timezone";
 import { useDemo, useNotice } from "./demo-provider";
 import { QuickActions } from "./quick-actions";
 import { useLocalReady, useLocalRepository } from "@/lib/local-repository";
@@ -602,6 +608,7 @@ export function ApplicationShell({
       // 2. Müşteri onayı bekleyen teklif
       const pendingAmt = pendingApprovalAmount(order);
       if (
+        order.status !== "CANCELLED" &&
         order.approval === "PENDING" &&
         (order.status === "AWAITING_APPROVAL" || pendingAmt > 0)
       ) {
@@ -612,7 +619,7 @@ export function ApplicationShell({
           category: "Müşteri Onayı Bekleyen Teklif",
           tone: "warning",
           title: `${vehicle.plate} · ${money(pendingAmt || order.total)} onay bekliyor`,
-          subtitle: `${customer.name} · #${order.id}`,
+          subtitle: `${customer.name} · ${workOrderRef(order)}`,
           href: `/app/work-orders/${order.id}?tab=approval`,
           ctaLabel: "Teklifi Aç →",
         });
@@ -622,7 +629,10 @@ export function ApplicationShell({
       const activeRequests = (order.partRequests ?? []).filter(
         (req) => req.status === "REQUESTED" || req.status === "PREPARING",
       );
-      if (order.status === "WAITING_PARTS" || activeRequests.length > 0) {
+      if (
+        order.status !== "CANCELLED" &&
+        (order.status === "WAITING_PARTS" || activeRequests.length > 0)
+      ) {
         const vehicle = vehicleFor(order);
         const partLabel =
           activeRequests[0]?.partName ||
@@ -640,8 +650,8 @@ export function ApplicationShell({
       }
 
       // 5. Açık bakiye
-      const balance = Math.max(0, order.total - order.paid);
-      if (balance > 0 && order.status !== "CANCELLED") {
+      const balance = collectibleOpenBalance(order);
+      if (balance > 0) {
         const vehicle = vehicleFor(order);
         const customer = customerFor(order);
         list.push({
@@ -649,7 +659,7 @@ export function ApplicationShell({
           category: "Açık Bakiye",
           tone: "info",
           title: `${vehicle.plate} · ${money(balance)} açık bakiye`,
-          subtitle: `${customer.name} · #${order.id}`,
+          subtitle: `${customer.name} · ${workOrderRef(order)}`,
           href: `/app/work-orders/${order.id}?tab=payments`,
           ctaLabel: "Tahsilata Git →",
         });
@@ -704,7 +714,12 @@ export function ApplicationShell({
           id: `appt-${appt.id}`,
           category: "Yaklaşan Randevu",
           tone: "info",
-          title: `${apptVehicle?.plate ?? "Araç"} · ${appt.at} randevusu`,
+          title: `${apptVehicle?.plate ?? "Araç"} · ${formatDateTimeInZone(
+            appt.at,
+            { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
+            "tr-TR",
+            DEFAULT_BRANCH_TIMEZONE,
+          )} randevusu`,
           subtitle: `${apptCustomer?.name ?? "Müşteri"} · ${appt.note}`,
           href: "/app/calendar",
           ctaLabel: "Takvimi Aç →",

@@ -29,6 +29,8 @@ import { QuickActions } from "@/components/app-shell/quick-actions";
 import { RecordApproval } from "./order-actions";
 import {
   approvalExample,
+  collectibleOpenBalance,
+  collectibleOrderTotal,
   deliveryLabel,
   effectiveQuoteStatus,
   money,
@@ -454,6 +456,7 @@ export function PartsTab({ order }: { order: WorkOrder }) {
                         <button
                           key={st}
                           type="button"
+                          disabled={order.status === "CANCELLED"}
                           className={`module-pill-btn ${req.status === st ? "is-active" : ""}`}
                           onClick={() =>
                             updatePartRequestStatus(order.id, req.id, st)
@@ -654,8 +657,8 @@ export function PhotosTab({ order }: { order: WorkOrder }) {
         <PhotoEntry order={order} />
       </div>
       <div className="app-photo-grid">
-        {order.intake?.photos.map((photo) => (
-          <figure className="records-saved-photo" key={photo.area}>
+        {order.intake?.photos.map((photo, index) => (
+          <figure className="records-saved-photo" key={`${photo.area}-${photo.name}-${index}`}>
             {/* Local data URLs are retained only in React state. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -690,6 +693,13 @@ export function PhotosTab({ order }: { order: WorkOrder }) {
 function QuoteItemEntry({ order }: { order: WorkOrder }) {
   const { addQuoteItem } = useDemo();
   const { data } = useOperations();
+  if (order.status === "CANCELLED") {
+    return (
+      <Button size="sm" variant="outline" disabled>
+        <Plus size={16} /> Teklif Kalemi Ekle
+      </Button>
+    );
+  }
   const branchParts = data.parts.filter((p) => p.branchId === order.branchId);
   return (
     <EntryForm
@@ -813,7 +823,7 @@ export function ApprovalTab({
           <FileCheck2 size={24} />
           <div>
             <span>Onaylanan / Kesinleşen Tutar</span>
-            <strong>{money(order.total)}</strong>
+            <strong>{money(collectibleOrderTotal(order))}</strong>
           </div>
           <span className={`app-status app-status-${statusMeta.tone}`}>
             <span />
@@ -982,12 +992,14 @@ export function PaymentsTab({ order }: { order: WorkOrder }) {
           <h2>Ödemeler</h2>
           <p>Kesinleşen hesap, tahsilat ve açık bakiye.</p>
         </div>
-        <QuickActions initial="payment" orderId={order.id} outline />
+        {collectibleOpenBalance(order) > 0 && (
+          <QuickActions initial="payment" orderId={order.id} outline />
+        )}
       </div>
       <div className="app-payment-summary">
         <div>
           <span>Kesinleşen Hesap</span>
-          <strong>{money(order.total)}</strong>
+          <strong>{money(collectibleOrderTotal(order))}</strong>
         </div>
         <div>
           <span>Tahsil Edilen</span>
@@ -995,7 +1007,7 @@ export function PaymentsTab({ order }: { order: WorkOrder }) {
         </div>
         <div>
           <span>Açık Bakiye</span>
-          <strong>{money(order.total - order.paid)}</strong>
+          <strong>{money(collectibleOpenBalance(order))}</strong>
         </div>
       </div>
       {historic > 0 && (
@@ -1033,7 +1045,7 @@ export function PaymentsTab({ order }: { order: WorkOrder }) {
         <div className="app-empty-state">
           <ReceiptText size={28} />
           <h3>Tahsilat kaydı yok.</h3>
-          <p>Açık bakiye {money(order.total - order.paid)}.</p>
+          <p>Açık bakiye {money(collectibleOpenBalance(order))}.</p>
         </div>
       )}
     </>
