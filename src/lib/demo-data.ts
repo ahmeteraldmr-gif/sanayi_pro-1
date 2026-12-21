@@ -1181,3 +1181,35 @@ export function formatVehicleMakeModel(
   }
   return `${b} ${m}`;
 }
+
+export function parseQuickMileageInput(
+  raw: string,
+  minKm = 0,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  const normalized = /^\d{1,3}(?:\.\d{3})+$/.test(trimmed)
+    ? trimmed.replace(/\./g, "")
+    : /^\d{1,3}(?:\s\d{3})+$/.test(trimmed)
+      ? trimmed.replace(/\s+/g, "")
+      : trimmed;
+  if (!/^\d+$/.test(normalized)) {
+    return {
+      ok: false,
+      error: "Geçerli bir tam sayı kilometre girin (ör. 29200 veya 29.200).",
+    };
+  }
+  const parsedKm = Number(normalized);
+  if (!Number.isInteger(parsedKm) || parsedKm < minKm || parsedKm > 9999999) {
+    return {
+      ok: false,
+      error:
+        minKm > 0
+          ? `Kilometre en az ${number(minKm)} km olmalıdır.`
+          : "Geçerli bir tam sayı kilometre girin (0 – 9.999.999).",
+    };
+  }
+  return { ok: true, value: parsedKm };
+}

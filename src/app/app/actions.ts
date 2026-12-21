@@ -42,6 +42,10 @@ import {
 import { AccessError, backendConfigured, checkRateLimit } from "@/server/security";
 import { readLocalSession } from "@/server/local-auth";
 import { isTechnicianRole } from "@/server/role-check";
+import { getVerifiedUser } from "@/server/auth";
+import { getTenantContext } from "@/server/tenant";
+import { createAuthClient } from "@/server/supabase";
+import { CRAFTSMAN_BRANCHES } from "@/lib/branch-profiles";
 
 export type ActionResult<T = unknown> =
   | { ok: true; data: T }
@@ -534,5 +538,126 @@ export async function persistUpdateStaffAction(input: {
   return runAuthorizedAction("team.update", () =>
     serverUpdateStaffMember(input),
   );
+}
+
+const ALLOWED_TRADE_NAMES = new Set<string>(CRAFTSMAN_BRANCHES.map((b) => b.name));
+const ALLOWED_SETTING_KEYS = new Set<string>([
+  "business",
+  "trade",
+  "phone",
+  "address",
+  "dortyol",
+  "iskenderun",
+  "currency",
+  "minimum",
+  "fuel",
+  "notifications",
+  "workflow",
+  "userRole",
+  "checklist",
+  "vat",
+]);
+
+export async function persistBusinessSettingsAction(
+  input: Record<string, string>,
+): Promise<ActionResult<{ settings: Record<string, string> }>> {
+  const sanitized: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input ?? {})) {
+    if (!ALLOWED_SETTING_KEYS.has(k) || typeof v !== "string") continue;
+    const trimmed = v.trim().slice(0, 250);
+    if (k === "trade" && trimmed && !ALLOWED_TRADE_NAMES.has(trimmed)) {
+      return {
+        ok: false,
+        code: "VALIDATION",
+        error: "Geçersiz işletme branşı seçildi.",
+      };
+    }
+    sanitized[k] = trimmed;
+  }
+
+  const localSession = await readLocalSession();
+  if (localSession && !backendConfigured()) {
+    if (isTechnicianRole(localSession.role)) {
+      return {
+        ok: false,
+        code: "FORBIDDEN",
+        error: "Bu işlem için işletme sahibi veya yönetici yetkisi gerekir.",
+      };
+    }
+    return { ok: true, data: { settings: sanitized } };
+  }
+
+  if (!backendConfigured()) {
+    return {
+      ok: false,
+      code: "CONFIGURATION",
+      error: BACKEND_MISSING_ERROR,
+    };
+  }
+
+  try {
+    checkRateLimit("action:settings.save", 60, 60_000);
+    const tenant = await getTenantContext();
+    if (tenant.roleCode === "technician" || isTechnicianRole(tenant.roleName)) {
+      return {
+        ok: false,
+        code: "FORBIDDEN",
+        error: "İşletme ayarları yalnızca İşletme Sahibi veya yönetici tarafından kaydedilebilir.",
+      };
+    }
+    const verifiedUser = await getVerifiedUser();
+    const existingMeta =
+      verifiedUser.user_metadata && typeof verifiedUser.user_metadata === "object"
+        ? (verifiedUser.user_metadata as Record<string, unknown>)
+        : {};
+    const prevSettings =
+      existingMeta.business_settings &&
+      typeof existingMeta.business_settings === "object"
+        ? Object.fromEntries(
+            Object.entries(existingMeta.business_settings as Record<string, unknown>).filter(
+              ([k, val]) => ALLOWED_SETTING_KEYS.has(k) && typeof val === "string",
+            ),
+          ) as Record<string, string>
+        : {};
+    const mergedSettings: Record<string, string> = {
+      ...prevSettings,
+      ...sanitized,
+    };
+
+    const client = await createAuthClient(true);
+    const { error } = await client.auth.updateUser({
+      data: {
+        ...existingMeta,
+        business_settings: mergedSettings,
+        ...(mergedSettings.trade ? { business_trade: mergedSettings.trade } : {}),
+      },
+    });
+    if (error) {
+      return {
+        ok: false,
+        code: "UNAVAILABLE",
+        error: "Ayarlar sunucuya kaydedilemedi. Lütfen tekrar deneyin.",
+      };
+    }
+    revalidatePath("/app");
+    revalidatePath("/app/settings");
+    return { ok: true, data: { settings: mergedSettings } };
+  } catch (err) {
+    if (err instanceof AccessError) {
+      return {
+        ok: false,
+        code: err.code,
+        error:
+          err.message && err.message !== err.code
+            ? err.message
+            : "Ayarlar yetki veya doğrulama nedeniyle kaydedilemedi.",
+      };
+    }
+    return {
+      ok: false,
+      code: "UNAVAILABLE",
+      error: "Ayarlar kaydedilirken beklenmeyen bir sunucu hatası oluştu.",
+    };
+  }
 }
 

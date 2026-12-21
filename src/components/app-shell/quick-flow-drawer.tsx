@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef, type ChangeEvent, type FormEvent } from "react";
+import { useState, useMemo, useEffect, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -27,6 +27,7 @@ import {
   money,
   normalizeSearch,
   number,
+  parseQuickMileageInput,
   defaultAppointmentTime,
   workOrderRef,
   type Customer,
@@ -93,9 +94,7 @@ export function QuickFlowDrawer({
 
   const [searchPlateQuery, setSearchPlateQuery] = useState(initialPlate);
   const [selectedVehicleOverrideId, setSelectedVehicleOverrideId] = useState("");
-  const [selectedOperations, setSelectedOperations] = useState<string[]>([
-    activeTemplates[0]?.label || "Yağ Bakımı",
-  ]);
+  const [selectedOperations, setSelectedOperations] = useState<string[]>([]);
   const [customOperationInput, setCustomOperationInput] = useState("");
   const [complaintText, setComplaintText] = useState("");
   const [technicianNote, setTechnicianNote] = useState("");
@@ -107,7 +106,8 @@ export function QuickFlowDrawer({
   const [photos, setPhotos] = useState<IntakePhoto[]>([]);
   const [readingPhoto, setReadingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const pendingOrderIdRef = useRef<string>("");
+  const [pendingOrderId, setPendingOrderId] = useState<string>("");
+  const [pendingApptId, setPendingApptId] = useState<string>("");
 
   const [appointmentAt, setAppointmentAt] = useState<string>(defaultAppointmentTime());
   const [appointmentNote, setAppointmentNote] = useState<string>("");
@@ -138,9 +138,13 @@ export function QuickFlowDrawer({
       setPhotos([]);
       setMileageInput("");
       setFuelInput("");
+      setSelectedTechId("");
+      setPaymentAmount("");
       setIsSubmitting(false);
-      setSelectedOperations([activeTemplates[0]?.label || "Yağ Bakımı"]);
+      setSelectedOperations([]);
       setCustomOperationInput("");
+      setPendingOrderId("");
+      setPendingApptId("");
     }
   }
 
@@ -327,19 +331,13 @@ export function QuickFlowDrawer({
     }
 
     const minKm = foundVehicle.lastService?.mileage ?? 0;
-    let resolvedMileage: number | null = null;
-    if (mileageInput.trim()) {
-      const parsedKm = Number(mileageInput.trim());
-      if (!Number.isInteger(parsedKm) || parsedKm < minKm || parsedKm > 9999999) {
-        setMileageError(
-          minKm > 0
-            ? `Kilometre en az ${number(minKm)} km olmalıdır.`
-            : "Geçerli bir tam sayı kilometre girin (0 – 9.999.999).",
-        );
-        return;
-      }
-      resolvedMileage = parsedKm;
+    const parsedMileageResult = parseQuickMileageInput(mileageInput, minKm);
+    if (!parsedMileageResult.ok) {
+      setMileageError(parsedMileageResult.error);
+      setDrawerError(parsedMileageResult.error);
+      return;
     }
+    const resolvedMileage = parsedMileageResult.value;
 
     let resolvedFuel: number | null = null;
     if (fuelInput.trim()) {
@@ -356,14 +354,15 @@ export function QuickFlowDrawer({
       Math.max(Date.now() + 4 * 3600 * 1000, Date.parse(`${startDate}T18:00:00+03:00`) || 0),
     ).toISOString();
 
-    if (!pendingOrderIdRef.current) {
-      pendingOrderIdRef.current = crypto.randomUUID();
+    const orderId = pendingOrderId || crypto.randomUUID();
+    if (!pendingOrderId) {
+      setPendingOrderId(orderId);
     }
 
     setIsSubmitting(true);
     try {
       const result = await demo.acceptVehicleAsync({
-        id: pendingOrderIdRef.current,
+        id: orderId,
         vehicleId: foundVehicle.id,
         mileage: resolvedMileage,
         fuel: resolvedFuel,
@@ -389,7 +388,7 @@ export function QuickFlowDrawer({
         return;
       }
 
-      pendingOrderIdRef.current = "";
+      setPendingOrderId("");
       onOpenChange(false);
       if (result.orderId) {
         router.push(`/app/work-orders/${result.orderId}`);
@@ -401,34 +400,63 @@ export function QuickFlowDrawer({
     }
   };
 
-  const handleAppointmentSubmit = (e: FormEvent) => {
+  const handleAppointmentSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!foundVehicle) return;
-    const success = demo.addAppointment(
-      foundVehicle.id,
-      appointmentAt,
-      appointmentNote || "Servis ve bakım randevusu",
-      selectedTechId || sortedTechs[0]?.id,
-    );
-    if (!success) {
-      setDrawerError("Randevu kaydedilemedi. Tarihi veya mevcut randevuları kontrol edin.");
-      return;
+    if (!foundVehicle || isSubmitting) return;
+    setDrawerError("");
+    const apptId = pendingApptId || crypto.randomUUID();
+    if (!pendingApptId) {
+      setPendingApptId(apptId);
     }
-    demo.announce("Randevu kaydedildi.");
-    onOpenChange(false);
+    setIsSubmitting(true);
+    try {
+      const res = await demo.addAppointmentAsync(
+        foundVehicle.id,
+        appointmentAt,
+        appointmentNote || "Servis ve bakım randevusu",
+        selectedTechId || sortedTechs[0]?.id,
+        "Planlandı",
+        60,
+        apptId,
+      );
+      if (!res.ok) {
+        setDrawerError(
+          res.error || "Randevu kaydedilemedi. Tarihi veya mevcut randevuları kontrol edin.",
+        );
+        return;
+      }
+      setPendingApptId("");
+      onOpenChange(false);
+    } catch {
+      setDrawerError("Randevu sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyin.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handlePaymentSubmit = (e: FormEvent) => {
+  const handlePaymentSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activeOrder || demo.currentUser.isTechnician) return;
-    const amt = Number(paymentAmount);
-    const success = demo.collectPayment(activeOrder.id, amt);
-    if (!success) {
-      setDrawerError("Tahsilat tutarını kontrol edin.");
-      return;
+    if (!activeOrder || demo.currentUser.isTechnician || isSubmitting) return;
+    setDrawerError("");
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const rawAmount = String(fd.get("paymentAmount") ?? paymentAmount)
+      .trim()
+      .replace(/\s+/g, "")
+      .replace(",", ".");
+    const amt = Number(rawAmount);
+    setIsSubmitting(true);
+    try {
+      const res = await demo.collectPaymentAsync(activeOrder.id, amt);
+      if (!res.ok) {
+        setDrawerError(res.error || "Tahsilat tutarını kontrol edin.");
+        return;
+      }
+      setPaymentAmount("");
+    } catch {
+      setDrawerError("Tahsilat sunucuya kaydedilemedi. Tekrar deneyin.");
+    } finally {
+      setIsSubmitting(false);
     }
-    demo.announce(`${money(amt)} tahsilat alındı.`);
-    setPaymentAmount("");
   };
 
   const handleNewVehicleSubmit = async (e: FormEvent, overrideCustomerId = "") => {
@@ -852,18 +880,19 @@ export function QuickFlowDrawer({
                 </label>
                 <input
                   id="quick-wo-km"
-                  type="number"
+                  type="text"
                   inputMode="numeric"
                   value={mileageInput}
                   aria-invalid={Boolean(mileageError)}
                   placeholder={
                     foundVehicle.lastService?.mileage || foundVehicle.mileage
                       ? `Örn. ${foundVehicle.lastService?.mileage ?? foundVehicle.mileage}`
-                      : "Ölçülmedi"
+                      : "Örn. 29200 (opsiyonel)"
                   }
                   onChange={(e) => {
                     setMileageInput(e.target.value);
                     if (mileageError) setMileageError("");
+                    if (drawerError) setDrawerError("");
                   }}
                 />
                 {mileageError && (
@@ -1130,8 +1159,13 @@ export function QuickFlowDrawer({
                 onChange={(e) => setAppointmentNote(e.target.value)}
               />
             </div>
-            <Button type="submit" size="lg" className="ux-full-btn">
-              <CalendarDays size={18} /> Randevuyu Kaydet
+            {drawerError && (
+              <p className="records-error" role="alert">
+                {drawerError}
+              </p>
+            )}
+            <Button type="submit" size="lg" disabled={isSubmitting} className="ux-full-btn">
+              <CalendarDays size={18} /> {isSubmitting ? "Kaydediliyor..." : "Randevuyu Kaydet"}
             </Button>
           </form>
         )}
@@ -1149,6 +1183,7 @@ export function QuickFlowDrawer({
               <div className="ux-drawer-field-group">
                 <label className="ux-drawer-field-label">Tahsilat Tutarı (₺)</label>
                 <input
+                  name="paymentAmount"
                   type="number"
                   step="0.01"
                   min="0.01"
@@ -1159,8 +1194,13 @@ export function QuickFlowDrawer({
                   className="ux-drawer-large-input"
                 />
               </div>
-              <Button type="submit" size="lg" className="ux-full-btn">
-                <Wallet size={18} /> Tahsilatı Kaydet
+              {drawerError && (
+                <p className="records-error" role="alert">
+                  {drawerError}
+                </p>
+              )}
+              <Button type="submit" size="lg" disabled={isSubmitting} className="ux-full-btn">
+                <Wallet size={18} /> {isSubmitting ? "Kaydediliyor..." : "Tahsilatı Kaydet"}
               </Button>
             </form>
           )}

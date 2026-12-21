@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useDemo } from "@/components/app-shell/demo-provider";
 import { useOperations } from "@/components/modules/operations-store";
 import { isActive, number } from "@/lib/demo-data";
+import { DEFAULT_BRANCH_TIMEZONE, isSameDayInZone } from "@/lib/timezone";
 
 interface TechnicianQuickHomeProps {
   onOpenScanner: () => void;
@@ -64,17 +65,17 @@ export function TechnicianQuickHome({
     [orders, branchId],
   );
 
-  const todayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
-
   const todaysOrders = useMemo(
-    () =>
-      branchOrders.filter(
+    () => {
+      const now = new Date();
+      return branchOrders.filter(
         (o) =>
-          o.createdAt.slice(0, 10) === todayKey ||
-          o.dueAt.slice(0, 10) === todayKey ||
+          isSameDayInZone(o.createdAt, now, DEFAULT_BRANCH_TIMEZONE) ||
+          isSameDayInZone(o.dueAt, now, DEFAULT_BRANCH_TIMEZONE) ||
           isActive(o.status),
-      ),
-    [branchOrders, todayKey],
+      );
+    },
+    [branchOrders],
   );
 
   const ongoingOrders = useMemo(

@@ -16,6 +16,7 @@ import {
   workOrderRef,
 } from "@/lib/demo-data";
 import { QuickActions } from "@/components/app-shell/quick-actions";
+import { DEFAULT_BRANCH_TIMEZONE, getTodayCollectedAmount } from "@/lib/timezone";
 import { Button } from "@/components/ui/button";
 import {
   EntryForm,
@@ -220,12 +221,7 @@ export function FinancePage() {
           {
             label: "Bugünkü tahsilat",
             value: money(
-              payments
-                .filter(
-                  (p) =>
-                    p.at.slice(0, 10) === new Date().toISOString().slice(0, 10),
-                )
-                .reduce((n, p) => n + p.amount, 0),
+              getTodayCollectedAmount(payments, new Date(), DEFAULT_BRANCH_TIMEZONE),
             ),
             hint: "Bugün kasaya giren",
             tone: "success",

@@ -174,6 +174,10 @@ type DemoContextValue = {
   recent: readonly string[];
   remember: (path: string) => void;
   collectPayment: (id: string, amount: number) => boolean;
+  collectPaymentAsync: (
+    id: string,
+    amount: number,
+  ) => Promise<{ ok: boolean; error?: string }>;
   demoAppointments: readonly {
     id: string;
     vehicleId: string;
@@ -194,6 +198,19 @@ type DemoContextValue = {
     status?: string,
     durationMinutes?: number,
   ) => boolean;
+  addAppointmentAsync: (
+    vehicleId: string,
+    at: string,
+    note: string,
+    technicianId?: string,
+    status?: string,
+    durationMinutes?: number,
+    clientId?: string,
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    appointment?: DemoContextValue["demoAppointments"][number];
+  }>;
   updateAppointment: (id: string, values: Record<string, unknown>) => void;
   deleteAppointment: (id: string) => void;
   customers: readonly Customer[];
@@ -1123,6 +1140,123 @@ function DemoState({
     [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
   );
 
+  const collectPaymentAsync = useCallback(
+    async (
+      id: string,
+      amount: number,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!canPersistLocally && !serverBackendReady) {
+        const msg =
+          "Sunucu veritabanı bağlantısı yapılandırılmamış. Tahsilat kaydedilemedi.";
+        announce(msg);
+        return { ok: false, error: msg };
+      }
+      const roundedAmount = Math.round(Number(amount) * 100) / 100;
+      const targetOrder = ordersRef.current.find((item) => item.id === id);
+      if (
+        !targetOrder ||
+        targetOrder.status === "CANCELLED" ||
+        !Number.isFinite(roundedAmount) ||
+        roundedAmount <= 0 ||
+        roundedAmount > collectibleOpenBalance(targetOrder)
+      ) {
+        return {
+          ok: false,
+          error: "İş emrini ve açık bakiyeyi aşmayan tutarı kontrol edin.",
+        };
+      }
+
+      if (!isDemoMode && serverBackendReady) {
+        const res = await persistPaymentAction({
+          workOrderId: id,
+          amount: roundedAmount,
+        });
+        if (!res.ok) {
+          announce(res.error);
+          return { ok: false, error: res.error };
+        }
+        const payload = (res.data ?? {}) as {
+          paymentId?: string;
+          amount?: number;
+          paidAmount?: number;
+        };
+        const recordedAmount =
+          typeof payload.amount === "number" && Number.isFinite(payload.amount)
+            ? payload.amount
+            : roundedAmount;
+        const paymentId = payload.paymentId || crypto.randomUUID();
+        setOrders((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  paid:
+                    typeof payload.paidAmount === "number" &&
+                    Number.isFinite(payload.paidAmount)
+                      ? payload.paidAmount
+                      : Math.round((item.paid + recordedAmount) * 100) / 100,
+                  timeline: [
+                    ...item.timeline,
+                    {
+                      id: crypto.randomUUID(),
+                      time: nowTimeLabel(),
+                      text: `${money(recordedAmount)} tahsilat alındı`,
+                    },
+                  ],
+                }
+              : item,
+          ),
+        );
+        setPayments((current) =>
+          current.some((p) => p.id === paymentId)
+            ? current
+            : [
+                ...current,
+                {
+                  id: paymentId,
+                  orderId: id,
+                  amount: recordedAmount,
+                  at: new Date().toISOString(),
+                },
+              ],
+        );
+        announce("Tahsilat veritabanına kaydedildi.");
+        return { ok: true };
+      }
+
+      setOrders((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                paid: Math.round((item.paid + roundedAmount) * 100) / 100,
+                timeline: [
+                  ...item.timeline,
+                  {
+                    id: crypto.randomUUID(),
+                    time: nowTimeLabel(),
+                    text: `${money(roundedAmount)} tahsilat alındı`,
+                  },
+                ],
+              }
+            : item,
+        ),
+      );
+      setPayments((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          orderId: id,
+          amount: roundedAmount,
+          at: new Date().toISOString(),
+        },
+      ]);
+      announce("Tahsilat kaydedildi.");
+      return { ok: true };
+    },
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, setPayments, announce],
+  );
+
   const collectPayment = useCallback(
     (id: string, amount: number) => {
       if (!canPersistLocally && !serverBackendReady) {
@@ -1131,65 +1265,72 @@ function DemoState({
         );
         return false;
       }
-      let success = false;
-      const prevOrders = ordersRef.current;
-      const prevPayments = payments;
-      setOrders((current) => {
-        const order = current.find((item) => item.id === id);
-        if (
-          !order ||
-          order.status === "CANCELLED" ||
-          !Number.isFinite(amount) ||
-          amount <= 0 ||
-          amount > collectibleOpenBalance(order)
-        )
-          return current;
-        success = true;
-        return current.map((item) =>
+      const roundedAmount = Math.round(Number(amount) * 100) / 100;
+      const targetOrder = ordersRef.current.find((item) => item.id === id);
+      if (
+        !targetOrder ||
+        targetOrder.status === "CANCELLED" ||
+        !Number.isFinite(roundedAmount) ||
+        roundedAmount <= 0 ||
+        roundedAmount > collectibleOpenBalance(targetOrder)
+      ) {
+        return false;
+      }
+      const paymentId = crypto.randomUUID();
+      const timelineId = crypto.randomUUID();
+      setOrders((current) =>
+        current.map((item) =>
           item.id === id
             ? {
                 ...item,
-                paid: Math.round((item.paid + amount) * 100) / 100,
+                paid: Math.round((item.paid + roundedAmount) * 100) / 100,
                 timeline: [
                   ...item.timeline,
                   {
-                    id: crypto.randomUUID(),
+                    id: timelineId,
                     time: nowTimeLabel(),
-                    text: `${money(amount)} tahsilat alındı`,
+                    text: `${money(roundedAmount)} tahsilat alındı`,
                   },
                 ],
               }
             : item,
-        );
-      });
-      if (success) {
-        setPayments((current) => [
-          ...current,
-          {
-            id: crypto.randomUUID(),
-            orderId: id,
-            amount,
-            at: new Date().toISOString(),
-          },
-        ]);
-        if (!isDemoMode && serverBackendReady) {
-          void persistPaymentAction({ workOrderId: id, amount }).then((res) => {
-            if (!res.ok) {
-              setOrders(prevOrders);
-              setPayments(prevPayments);
-              announce(res.error);
-            } else {
-              announce("Tahsilat veritabanına kaydedildi.");
-            }
-          });
-          return true;
-        }
-        announce("Tahsilat kaydedildi.");
+        ),
+      );
+      setPayments((current) => [
+        ...current,
+        {
+          id: paymentId,
+          orderId: id,
+          amount: roundedAmount,
+          at: new Date().toISOString(),
+        },
+      ]);
+      if (!isDemoMode && serverBackendReady) {
+        void persistPaymentAction({ workOrderId: id, amount: roundedAmount }).then((res) => {
+          if (!res.ok) {
+            setOrders((current) =>
+              current.map((item) =>
+                item.id === id
+                  ? {
+                      ...item,
+                      paid: Math.max(0, Math.round((item.paid - roundedAmount) * 100) / 100),
+                      timeline: item.timeline.filter((t) => t.id !== timelineId),
+                    }
+                  : item,
+              ),
+            );
+            setPayments((current) => current.filter((p) => p.id !== paymentId));
+            announce(res.error);
+          } else {
+            announce("Tahsilat veritabanına kaydedildi.");
+          }
+        });
         return true;
       }
-      return false;
+      announce("Tahsilat kaydedildi.");
+      return true;
     },
-    [canPersistLocally, isDemoMode, serverBackendReady, payments, setOrders, setPayments, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, setPayments, announce],
   );
 
   const updateAppointment = useCallback(
@@ -1293,6 +1434,128 @@ function DemoState({
     [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, announce],
   );
 
+  const addAppointmentAsync = useCallback(
+    async (
+      vehicleId: string,
+      at: string,
+      note: string,
+      technicianId?: string,
+      status?: string,
+      durationMinutes?: number,
+      clientId?: string,
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      appointment?: DemoContextValue["demoAppointments"][number];
+    }> => {
+      if (!canPersistLocally && !serverBackendReady) {
+        const msg =
+          "Sunucu veritabanı bağlantısı yapılandırılmamış. Randevu kaydedilemedi.";
+        announce(msg);
+        return { ok: false, error: msg };
+      }
+      const startDate = parseZonedDateTime(at, DEFAULT_BRANCH_TIMEZONE);
+      const veh = vehicleMapRef.current.get(vehicleId);
+      if (!veh || !startDate) {
+        return { ok: false, error: "Geçerli bir araç ve randevu saati seçin." };
+      }
+      const apptId =
+        clientId && /^[0-9a-f-]{36}$/i.test(clientId)
+          ? clientId
+          : crypto.randomUUID();
+      const normalizedAtIso = startDate.toISOString();
+      if (
+        appointmentsRef.current.some((a) => {
+          if (a.id === apptId) return false;
+          if (a.vehicleId !== vehicleId || a.status === "İptal") return false;
+          const existingIso = toZonedIsoString(a.at, DEFAULT_BRANCH_TIMEZONE);
+          return existingIso === normalizedAtIso;
+        })
+      ) {
+        return {
+          ok: false,
+          error: "Bu araç için bu saatte zaten bir randevu mevcut.",
+        };
+      }
+      const duration =
+        durationMinutes && durationMinutes >= 15 ? durationMinutes : 60;
+      const endDate = new Date(startDate.getTime() + duration * 60000);
+      const cleanNote = note.trim() || "Servis Randevusu";
+      const cleanStatus = status || "Planlandı";
+
+      if (!isDemoMode && serverBackendReady) {
+        const res = await persistAppointmentAction({
+          id: apptId,
+          vehicleId,
+          customerId: veh.customerId,
+          staffMemberId: technicianId || null,
+          startsAt: normalizedAtIso,
+          durationMinutes: duration,
+          serviceNote: cleanNote,
+          status: cleanStatus,
+        });
+        if (!res.ok) {
+          announce(res.error);
+          return { ok: false, error: res.error };
+        }
+        const saved = (res.data ?? {}) as {
+          id?: string;
+          vehicle_id?: string;
+          staff_member_id?: string | null;
+          starts_at?: string;
+          ends_at?: string;
+          duration_minutes?: number;
+          status?: string;
+          service_note?: string;
+        };
+        const createdAppt: DemoContextValue["demoAppointments"][number] = {
+          id: saved.id || apptId,
+          vehicleId: saved.vehicle_id || vehicleId,
+          at: saved.starts_at
+            ? new Date(saved.starts_at).toISOString()
+            : normalizedAtIso,
+          durationMinutes: saved.duration_minutes ?? duration,
+          endAt: saved.ends_at
+            ? new Date(saved.ends_at).toISOString()
+            : endDate.toISOString(),
+          updatedAt: new Date().toISOString(),
+          note: saved.service_note ?? cleanNote,
+          branchId,
+          technicianId: (saved.staff_member_id ?? technicianId) || undefined,
+          status: saved.status ?? cleanStatus,
+        };
+        setAppointments((current) =>
+          current.some((a) => a.id === createdAppt.id)
+            ? current
+            : [...current, createdAppt],
+        );
+        announce("Randevu kaydedildi.");
+        return { ok: true, appointment: createdAppt };
+      }
+
+      const localAppt: DemoContextValue["demoAppointments"][number] = {
+        id: apptId,
+        vehicleId,
+        at: normalizedAtIso,
+        durationMinutes: duration,
+        endAt: endDate.toISOString(),
+        updatedAt: new Date().toISOString(),
+        note: cleanNote,
+        branchId,
+        technicianId: technicianId || undefined,
+        status: cleanStatus,
+      };
+      setAppointments((current) =>
+        current.some((a) => a.id === localAppt.id)
+          ? current
+          : [...current, localAppt],
+      );
+      announce("Randevu kaydedildi.");
+      return { ok: true, appointment: localAppt };
+    },
+    [canPersistLocally, isDemoMode, serverBackendReady, setAppointments, branchId, announce],
+  );
+
   const addAppointment = useCallback(
     (
       vehicleId: string,
@@ -1323,7 +1586,6 @@ function DemoState({
         return false;
       const duration = durationMinutes && durationMinutes >= 15 ? durationMinutes : 60;
       const endDate = new Date(startDate.getTime() + duration * 60000);
-      const prev = appointmentsRef.current;
       const tempId = crypto.randomUUID();
       setAppointments((current) => [
         ...current,
@@ -1353,7 +1615,7 @@ function DemoState({
           status: status || "Planlandı",
         }).then((res) => {
           if (!res.ok) {
-            setAppointments(prev);
+            setAppointments((current) => current.filter((a) => a.id !== tempId));
             announce(res.error);
           } else {
             announce("Randevu kaydedildi.");
@@ -3079,8 +3341,10 @@ function DemoState({
       recent: EMPTY_RECENT,
       remember,
       collectPayment,
+      collectPaymentAsync,
       demoAppointments,
       addAppointment,
+      addAppointmentAsync,
       updateAppointment,
       deleteAppointment,
       customers,
@@ -3136,8 +3400,10 @@ function DemoState({
       payments,
       remember,
       collectPayment,
+      collectPaymentAsync,
       demoAppointments,
       addAppointment,
+      addAppointmentAsync,
       updateAppointment,
       deleteAppointment,
       customers,

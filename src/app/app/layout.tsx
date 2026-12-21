@@ -70,6 +70,26 @@ export default async function AppLayout({
         plan: typeof meta?.selected_plan === "string" ? meta.selected_plan : undefined,
       };
       initialServerData = await loadTenantWorkspaceSnapshot();
+      const rawSettings =
+        meta?.business_settings && typeof meta.business_settings === "object"
+          ? Object.fromEntries(
+              Object.entries(meta.business_settings as Record<string, unknown>).filter(
+                ([, val]) => typeof val === "string",
+              ),
+            ) as Record<string, string>
+          : null;
+      if (initialServerData && rawSettings) {
+        initialServerData = {
+          ...initialServerData,
+          operations: {
+            ...initialServerData.operations,
+            settings: {
+              ...initialServerData.operations.settings,
+              ...rawSettings,
+            },
+          },
+        };
+      }
     } catch {
       redirect("/login?redirect=/sanayipro/app/");
     }

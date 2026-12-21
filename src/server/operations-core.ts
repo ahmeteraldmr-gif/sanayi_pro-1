@@ -247,7 +247,7 @@ export async function createWorkOrder(
   const workOrderId = input.id && isUuid(input.id) ? input.id : randomUUID();
   const orderNumber =
     cleanText(input.orderNumber, 40) ||
-    `WO-${new Date().getUTCFullYear()}-${workOrderId.slice(0, 6).toUpperCase()}`;
+    `WO-${new Date().getUTCFullYear()}-${workOrderId.replace(/-/g, "").slice(-6).toUpperCase()}`;
   const techId =
     input.primaryTechnicianId && isUuid(input.primaryTechnicianId)
       ? input.primaryTechnicianId
@@ -550,6 +550,28 @@ export async function createAppointment(
   if (!serviceNote) {
     throw new AccessError("VALIDATION", 400, "Randevu açıklaması girin.");
   }
+  const appointmentId = input.id && isUuid(input.id) ? input.id : randomUUID();
+  if (input.id && isUuid(input.id)) {
+    const existing = await client.query<{
+      id: string;
+      vehicle_id: string;
+      staff_member_id: string | null;
+      starts_at: string;
+      ends_at: string;
+      duration_minutes: number;
+      status: string;
+      service_note: string;
+    }>(
+      `SELECT id, vehicle_id, staff_member_id, starts_at::text, ends_at::text, duration_minutes, status, service_note
+       FROM sanayipro.appointments
+       WHERE id = $1 AND organization_id = $2
+       LIMIT 1`,
+      [appointmentId, actor.organizationId],
+    );
+    if (existing.rows[0]) {
+      return { ...existing.rows[0], deduplicated: true };
+    }
+  }
   const staffId =
     input.staffMemberId && isUuid(input.staffMemberId) ? input.staffMemberId : null;
 
@@ -570,8 +592,6 @@ export async function createAppointment(
       );
     }
   }
-
-  const appointmentId = input.id && isUuid(input.id) ? input.id : randomUUID();
   const { rows } = await client.query<{
     id: string;
     vehicle_id: string;

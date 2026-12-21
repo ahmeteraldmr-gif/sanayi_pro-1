@@ -175,6 +175,35 @@ export function getTodayDateStrInZone(
   return getZonedParts(now, timeZone)?.dateStr ?? now.toISOString().slice(0, 10);
 }
 
+/**
+ * Checks whether a timestamp falls on the same calendar date as `now` in the
+ * given branch timezone (default `Europe/Istanbul`), preventing UTC midnight skew.
+ */
+export function isSameDayInZone(
+  input: Date | string | null | undefined,
+  now: Date = new Date(),
+  timeZone = DEFAULT_BRANCH_TIMEZONE,
+): boolean {
+  if (!input) return false;
+  const inputParts = getZonedParts(input, timeZone);
+  if (!inputParts) return false;
+  return inputParts.dateStr === getTodayDateStrInZone(timeZone, now);
+}
+
+/**
+ * Sums payment amounts whose timestamps belong to today's calendar day in the
+ * branch timezone (`Europe/Istanbul` by default).
+ */
+export function getTodayCollectedAmount(
+  payments: readonly { amount: number; at: string }[],
+  now: Date = new Date(),
+  timeZone = DEFAULT_BRANCH_TIMEZONE,
+): number {
+  return payments
+    .filter((p) => isSameDayInZone(p.at, now, timeZone))
+    .reduce((sum, p) => sum + p.amount, 0);
+}
+
 export function shiftCalendarDate(dateStr: string, deltaDays: number): string {
   const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return dateStr;

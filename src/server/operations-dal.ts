@@ -425,6 +425,7 @@ export async function loadTenantWorkspaceSnapshot(): Promise<ServerWorkspaceSnap
       })),
       settings: {
         business: tenant.organizationName,
+        trade: "Motor & Mekanik",
         phone: "",
         address: "",
         dortyol: tenant.branchName,

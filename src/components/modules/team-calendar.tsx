@@ -26,6 +26,7 @@ import {
   statuses,
   type WorkOrder,
 } from "@/lib/demo-data";
+import { DEFAULT_BRANCH_TIMEZONE, isSameDayInZone } from "@/lib/timezone";
 import {
   EntryForm,
   Filter,
@@ -148,12 +149,11 @@ export function TeamPage({ id }: { id?: string }) {
     />
   );
 
-  const todayKey = new Date().toISOString().slice(0, 10);
-
   // Pre-index technician orders in a single pass O(O)
   const { activeMap, deliveredMap, completedTodayCount } = useMemo(() => {
     const act = new Map<string, WorkOrder[]>();
     const del = new Map<string, WorkOrder[]>();
+    const now = new Date();
     let todayCount = 0;
 
     for (const o of demo.orders) {
@@ -164,7 +164,7 @@ export function TeamPage({ id }: { id?: string }) {
 
       const isAct = isActive(o.status);
       const isDel = o.status === "DELIVERED";
-      if (isDel && o.completedAt?.slice(0, 10) === todayKey) {
+      if (isDel && isSameDayInZone(o.completedAt, now, DEFAULT_BRANCH_TIMEZONE)) {
         todayCount++;
       }
 
@@ -182,7 +182,7 @@ export function TeamPage({ id }: { id?: string }) {
       }
     }
     return { activeMap: act, deliveredMap: del, completedTodayCount: todayCount };
-  }, [demo.orders, demo.branchId, todayKey]);
+  }, [demo.orders, demo.branchId]);
 
   const active = (eid: string) => activeMap.get(eid) ?? [];
   const complete = (eid: string) => deliveredMap.get(eid) ?? [];
@@ -301,8 +301,8 @@ export function TeamPage({ id }: { id?: string }) {
               },
               {
                 label: "Bugün Tamamlanan",
-                value: complete(employee.id).filter(
-                  (o) => o.completedAt?.slice(0, 10) === todayKey,
+                value: complete(employee.id).filter((o) =>
+                  isSameDayInZone(o.completedAt, new Date(), DEFAULT_BRANCH_TIMEZONE),
                 ).length,
                 hint: "Bugün teslim edilen araçlar",
                 tone: "success",
@@ -504,7 +504,7 @@ export function TeamPage({ id }: { id?: string }) {
                             </span>
                           </div>
                           <small>
-                            {e.role} · {e.specialty}
+                            {e.role} · {e.specialty} · {demo.branchLabel(e.branchId)}
                           </small>
                         </div>
                       </div>
@@ -749,8 +749,12 @@ export function TeamPage({ id }: { id?: string }) {
                         <span className="module-chip is-info">
                           {active(e.id).length} aktif ·{" "}
                           {
-                            complete(e.id).filter(
-                              (o) => o.completedAt?.slice(0, 10) === todayKey,
+                            complete(e.id).filter((o) =>
+                              isSameDayInZone(
+                                o.completedAt,
+                                new Date(),
+                                DEFAULT_BRANCH_TIMEZONE,
+                              ),
                             ).length
                           }{" "}
                           bugün tamamlanan
@@ -759,7 +763,7 @@ export function TeamPage({ id }: { id?: string }) {
                     },
                     {
                       label: "Şube",
-                      value: branches.find((b) => b.id === e.branchId)?.name,
+                      value: demo.branchLabel(e.branchId),
                     },
                     {
                       label: "Durum",

@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { useDemo } from "@/components/app-shell/demo-provider";
+import { persistBusinessSettingsAction } from "@/app/app/actions";
 import { useOperations } from "./operations-store";
 import { Filter, ModuleHeading, Tabs } from "./module-ui";
 import { useLocalRepository } from "@/lib/local-repository";
@@ -30,8 +32,11 @@ const groups:Record<string,{key:string;label:string;options?:string[];type?:stri
  "Bildirimler":[{key:"notifications",label:"Uygulama içi hatırlatmalar",options:["Açık","Kapalı"]}],
 };
 export function SettingsPage(){
+  const router = useRouter();
   const {data,update}=useOperations(),demo=useDemo();
   const [tab,setTab]=useState("İşletme");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [businesses] = useLocalRepository<PlatformBusiness[]>(
     "super-admin:businesses",
     INITIAL_BUSINESSES,
@@ -125,13 +130,44 @@ export function SettingsPage(){
             </div>
           </div>
         ) : (
-          <form key={tab} className="module-settings" onSubmit={e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;update(s=>({...s,settings:{...s.settings,...values}}));demo.announce("Ayarlar kaydedildi.");}}>
+          <form
+            key={`${tab}-${data.settings.trade ?? ""}-${data.settings.business ?? ""}`}
+            className="module-settings"
+            onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              if (isSaving) return;
+              setSaveError("");
+              const values = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+              if (demo.isDemo) {
+                update((s) => ({ ...s, settings: { ...s.settings, ...values } }));
+                demo.announce("Ayarlar kaydedildi.");
+                return;
+              }
+              setIsSaving(true);
+              try {
+                const res = await persistBusinessSettingsAction(values);
+                if (!res.ok) {
+                  setSaveError(res.error || "Ayarlar sunucuya kaydedilemedi.");
+                  return;
+                }
+                const saved = res.data?.settings ?? values;
+                update((s) => ({ ...s, settings: { ...s.settings, ...saved } }));
+                demo.announce("Ayarlar kaydedildi.");
+                router.refresh();
+              } catch {
+                setSaveError("Ayarlar kaydedilirken bağlantı hatası oluştu.");
+              } finally {
+                setIsSaving(false);
+              }
+            }}
+          >
             {(tab === "Şubeler" && !demo.isDemo
               ? [{ key: "dortyol", label: "Aktif şube adı" }]
               : groups[tab]
             ).map(f=><label key={f.key}>{f.label}{f.options?<select name={f.key} defaultValue={data.settings[f.key]}>{f.options.map(o=><option key={o}>{o}</option>)}</select>:<input name={f.key} type={f.type??"text"} min={f.type==="number"?0:undefined} max={f.key==="fuel"||f.key==="vat"?100:undefined} required={f.key==="business"||tab==="Şubeler"||f.type==="number"} maxLength={250} defaultValue={data.settings[f.key]}/>}</label>)}
             {tab==="Kullanıcılar & Yetkiler"&&<p className="app-tab-footnote">Çalışanların rol ve durumlarını <Link href="/app/team">Ekip</Link> ekranından düzenleyin. Bu tercih, sunucu erişim yetkilerini değiştirmez.</p>}
-            <Button type="submit">Değişiklikleri Kaydet</Button>
+            {saveError && <p className="records-error" role="alert">{saveError}</p>}
+            <Button type="submit" disabled={isSaving}>{isSaving ? "Kaydediliyor..." : "Değişiklikleri Kaydet"}</Button>
           </form>
         )}
       </section>

@@ -50,6 +50,7 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
   const [activeTrackId, setActiveTrackId] = useLocalRepository<TrainingTrackId | null>(
     "training-active-track-id",
     null,
+    true,
   );
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const isTransitioningRef = useRef(false);
@@ -57,11 +58,13 @@ export function TrainingProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useLocalRepository(
     "training-progress",
     INITIAL_TRAINING_PROGRESS,
+    true,
   );
 
   const [welcomeDismissed, setWelcomeDismissed] = useLocalRepository(
     "training-welcome-dismissed",
     false,
+    true,
   );
 
   const [welcomeOpen, setWelcomeOpen] = useState(false);

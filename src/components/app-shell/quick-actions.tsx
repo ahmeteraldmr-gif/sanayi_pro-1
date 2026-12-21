@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useRef, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -116,7 +116,8 @@ function QuickActionsDialog({
   const { data: operations } = useOperations();
   const [action, setAction] = useState<Action>(initial);
   const [error, setError] = useState("");
-  const lock = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingApptId, setPendingApptId] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(orderId);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -125,9 +126,17 @@ function QuickActionsDialog({
   const [prevOpen, setPrevOpen] = useState(open);
   if (prevOpen !== open) {
     setPrevOpen(open);
-    if (!open) {
+    if (open) {
+      setAction(initial);
+      setSelectedOrder(orderId);
+      setError("");
+      setIsSubmitting(false);
+      setPendingApptId(crypto.randomUUID());
+    } else {
       setAction(initial);
       setError("");
+      setIsSubmitting(false);
+      setPendingApptId("");
     }
   }
 
@@ -141,34 +150,67 @@ function QuickActionsDialog({
     (v) => !demo.orders.some((o) => o.vehicleId === v.id && isActive(o.status)),
   );
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (lock.current) return;
+    if (isSubmitting) return;
+    setError("");
     const data = new FormData(event.currentTarget);
     const appointmentAt = String(data.get("at") ?? "");
-    const success =
-      action === "payment"
-        ? demo.collectPayment(
-            String(data.get("order")),
-            Number(data.get("amount")),
-          )
-        : demo.addAppointment(
-            String(data.get("vehicle")),
-            appointmentAt,
-            String(data.get("note") ?? ""),
-            String(data.get("technician") ?? ""),
+
+    setIsSubmitting(true);
+    try {
+      if (action === "payment") {
+        const rawOrderId = String(data.get("order") ?? selectedOrder ?? "");
+        const rawAmount = String(data.get("amount") ?? "")
+          .trim()
+          .replace(/\s+/g, "")
+          .replace(",", ".");
+        const parsedAmount = Number(rawAmount);
+        const result = await demo.collectPaymentAsync(rawOrderId, parsedAmount);
+        if (!result.ok) {
+          setError(
+            result.error ||
+              "İş emrini ve açık bakiyeyi aşmayan tutarı kontrol edin.",
           );
-    if (!success) {
+          return;
+        }
+        onCompleted?.();
+        onOpenChange(false);
+        return;
+      }
+
+      const apptId = pendingApptId || crypto.randomUUID();
+      if (!pendingApptId) {
+        setPendingApptId(apptId);
+      }
+      const result = await demo.addAppointmentAsync(
+        String(data.get("vehicle") ?? ""),
+        appointmentAt,
+        String(data.get("note") ?? ""),
+        String(data.get("technician") ?? "") || undefined,
+        "Planlandı",
+        60,
+        apptId,
+      );
+      if (!result.ok) {
+        setError(
+          result.error ||
+            "Araç ve tarihi kontrol edin. Aynı araç ve saatte ikinci randevu oluşturulamaz.",
+        );
+        return;
+      }
+      setPendingApptId("");
+      onCompleted?.(appointmentAt);
+      onOpenChange(false);
+    } catch {
       setError(
         action === "payment"
-          ? "İş emrini ve açık bakiyeyi aşmayan tutarı kontrol edin."
-          : "Araç ve tarihi kontrol edin. Aynı araç ve saatte ikinci randevu oluşturulamaz.",
+          ? "Tahsilat sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyin."
+          : "Randevu sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyin.",
       );
-      return;
+    } finally {
+      setIsSubmitting(false);
     }
-    lock.current = true;
-    onCompleted?.(action === "appointment" ? appointmentAt : undefined);
-    onOpenChange(false);
   }
 
   const title =
@@ -446,10 +488,14 @@ function QuickActionsDialog({
             )}
             <Button
               type="submit"
-              disabled={action === "payment" && !selected}
+              disabled={isSubmitting || (action === "payment" && !selected)}
               data-tour={action === "appointment" ? "calendar-save-btn" : undefined}
             >
-              {action === "payment" ? "Tahsilatı Kaydet" : "Randevuyu Kaydet"}
+              {isSubmitting
+                ? "Kaydediliyor..."
+                : action === "payment"
+                  ? "Tahsilatı Kaydet"
+                  : "Randevuyu Kaydet"}
               <ArrowRight />
             </Button>
             {action === "appointment" &&

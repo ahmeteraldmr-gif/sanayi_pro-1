@@ -173,6 +173,8 @@ export function CalendarPage() {
   const [newNote, setNewNote] = useState<string>("");
   const [newStatus, setNewStatus] = useState<string>("Planlandı");
   const [formError, setFormError] = useState<string>("");
+  const [isSavingNew, setIsSavingNew] = useState<boolean>(false);
+  const pendingAppointmentIdRef = useRef<string>("");
 
   // İptal Onay Dialog State
   const [confirmCancelApptId, setConfirmCancelApptId] = useState<string | null>(
@@ -608,11 +610,13 @@ export function CalendarPage() {
     setNewModalDate(dateStr);
     setNewModalHour(formatTimeHour(hourNum));
     setNewVehicleSearch("");
-    setNewSelectedVehicleId(demo.vehicles[0]?.id || "");
-    setNewTechnicianId(branchTechnicians[0]?.id || "");
+    setNewSelectedVehicleId("");
+    setNewTechnicianId("");
     setNewNote("");
     setNewStatus("Planlandı");
     setFormError("");
+    setIsSavingNew(false);
+    pendingAppointmentIdRef.current = crypto.randomUUID();
     setIsNewModalOpen(true);
   };
 
@@ -621,21 +625,25 @@ export function CalendarPage() {
     setNewModalDate(selectedDateStr);
     setNewModalHour("09:00");
     setNewVehicleSearch("");
-    setNewSelectedVehicleId(demo.vehicles[0]?.id || "");
-    setNewTechnicianId(branchTechnicians[0]?.id || "");
+    setNewSelectedVehicleId("");
+    setNewTechnicianId("");
     setNewNote("");
     setNewStatus("Planlandı");
     setFormError("");
+    setIsSavingNew(false);
+    pendingAppointmentIdRef.current = crypto.randomUUID();
     setIsNewModalOpen(true);
   };
 
   // Yeni Randevu Form Kaydetme
-  const handleSaveNewAppointment = (e: React.FormEvent) => {
+  const handleSaveNewAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingNew) return;
     setFormError("");
 
-    if (!newSelectedVehicleId) {
-      setFormError("Lütfen bir araç seçin.");
+    const selectedVehicle = demo.vehicles.find((v) => v.id === newSelectedVehicleId);
+    if (!newSelectedVehicleId || !selectedVehicle) {
+      setFormError("Lütfen randevu açılacak aracı listeden seçin.");
       return;
     }
     if (!newModalDate || !newModalHour) {
@@ -652,23 +660,40 @@ export function CalendarPage() {
       setFormError("Tarih veya saat geçersiz.");
       return;
     }
-    const success = demo.addAppointment(
-      newSelectedVehicleId,
-      startDate.toISOString(),
-      newNote.trim() ||
-        `${demo.activeBranchProfile?.name ?? demo.activeTenantInfo?.branchName ?? "Servis"} Randevusu`,
-      newTechnicianId || undefined,
-      newStatus || "Planlandı",
-    );
-
-    if (!success) {
-      setFormError(
-        "Bu araç için bu saatte zaten bir randevu mevcut veya tarih geçersiz.",
-      );
-      return;
+    if (!pendingAppointmentIdRef.current) {
+      pendingAppointmentIdRef.current = crypto.randomUUID();
     }
 
-    setIsNewModalOpen(false);
+    setIsSavingNew(true);
+    try {
+      const result = await demo.addAppointmentAsync(
+        selectedVehicle.id,
+        startDate.toISOString(),
+        newNote.trim() ||
+          `${demo.activeBranchProfile?.name ?? demo.activeTenantInfo?.branchName ?? "Servis"} Randevusu`,
+        newTechnicianId || undefined,
+        newStatus || "Planlandı",
+        60,
+        pendingAppointmentIdRef.current,
+      );
+
+      if (!result.ok) {
+        setFormError(
+          result.error ||
+            "Randevu sunucuya kaydedilemedi. Bilgileriniz korundu; kontrol edip tekrar deneyebilirsiniz.",
+        );
+        return;
+      }
+
+      pendingAppointmentIdRef.current = "";
+      setIsNewModalOpen(false);
+    } catch {
+      setFormError(
+        "Randevu kaydedilirken bağlantı hatası oluştu. Bilgileriniz korundu; tekrar deneyebilirsiniz.",
+      );
+    } finally {
+      setIsSavingNew(false);
+    }
   };
 
   // Seçili Randevu Objesi
@@ -1752,33 +1777,99 @@ export function CalendarPage() {
                   </span>
                 </div>
 
+                {(() => {
+                  const chosenVehicle = newSelectedVehicleId
+                    ? demo.vehicles.find((v) => v.id === newSelectedVehicleId)
+                    : undefined;
+                  const chosenCustomer = chosenVehicle
+                    ? demo.customers.find((cust) => cust.id === chosenVehicle.customerId)
+                    : undefined;
+                  return chosenVehicle ? (
+                    <div
+                      className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950"
+                      data-testid="selected-appointment-vehicle"
+                    >
+                      <span>
+                        Seçili araç: <strong>{chosenVehicle.plate}</strong> · {chosenVehicle.model} ({chosenCustomer?.name || "Müşteri"})
+                      </span>
+                      <button
+                        type="button"
+                        className="text-blue-700 hover:underline font-medium shrink-0"
+                        onClick={() => setNewSelectedVehicleId("")}
+                      >
+                        Seçimi Temizle
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                      Henüz araç seçilmedi. Aşağıdaki listeden aracı tıklayarak seçin.
+                    </div>
+                  );
+                })()}
+
                 <div className="relative mb-2">
-                  <Search size={14} className="absolute left-2.5 top-3 text-slate-400" />
+                  <Search size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
                   <input
                     type="text"
                     placeholder="Plaka veya müşteri adı ile ara..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                    className="w-full pl-8 pr-16 py-1.5 text-xs border border-slate-300 rounded-lg"
                     value={newVehicleSearch}
                     onChange={(e) => setNewVehicleSearch(e.target.value)}
                   />
+                  {newVehicleSearch && (
+                    <button
+                      type="button"
+                      className="absolute right-2 top-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded bg-slate-100"
+                      onClick={() => setNewVehicleSearch("")}
+                    >
+                      Temizle
+                    </button>
+                  )}
                 </div>
 
-                <select
-                  required
-                  className="w-full text-sm border border-slate-300 rounded-lg p-2.5 bg-white max-h-36"
-                  value={newSelectedVehicleId}
-                  onChange={(e) => setNewSelectedVehicleId(e.target.value)}
-                  size={4}
+                <div
+                  role="listbox"
+                  aria-label="Araç Seçin"
+                  className="w-full border border-slate-300 rounded-lg bg-white max-h-40 overflow-y-auto divide-y divide-slate-100"
                 >
-                  {filteredVehicles.map((v) => {
-                    const c = demo.customers.find((cust) => cust.id === v.customerId);
-                    return (
-                      <option key={v.id} value={v.id} className="p-1.5">
-                        {v.plate} — {v.model} ({c?.name || "Müşteri Yok"})
-                      </option>
-                    );
-                  })}
-                </select>
+                  {filteredVehicles.length === 0 ? (
+                    <div className="p-3 text-xs text-slate-500 text-center">
+                      Aramayla eşleşen araç bulunamadı.
+                    </div>
+                  ) : (
+                    filteredVehicles.map((v) => {
+                      const c = demo.customers.find((cust) => cust.id === v.customerId);
+                      const isChosen = newSelectedVehicleId === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isChosen}
+                          data-vehicle-id={v.id}
+                          className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition ${
+                            isChosen
+                              ? "bg-blue-50 text-blue-950 font-semibold"
+                              : "hover:bg-slate-50 text-slate-700"
+                          }`}
+                          onClick={() => {
+                            setNewSelectedVehicleId(v.id);
+                            if (formError) setFormError("");
+                          }}
+                        >
+                          <span>
+                            <strong>{v.plate}</strong> — {v.model} ({c?.name || "Müşteri Yok"})
+                          </span>
+                          {isChosen && (
+                            <span className="text-[11px] text-blue-700 font-semibold shrink-0">
+                              Seçili ✓
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
 
               {/* Atanan Usta Seçimi */}
@@ -1878,13 +1969,18 @@ export function CalendarPage() {
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={isSavingNew}
                   onClick={() => setIsNewModalOpen(false)}
                 >
                   Vazgeç
                 </Button>
                 <div data-tour="calendar-save-btn">
-                  <Button type="submit">
-                    <CheckCircle2 size={15} /> Randevuyu Kaydet
+                  <Button
+                    type="submit"
+                    disabled={isSavingNew || !newSelectedVehicleId}
+                  >
+                    <CheckCircle2 size={15} />{" "}
+                    {isSavingNew ? "Kaydediliyor..." : "Randevuyu Kaydet"}
                   </Button>
                 </div>
               </div>

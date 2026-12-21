@@ -34,6 +34,7 @@ import {
 import {
   DEFAULT_BRANCH_TIMEZONE,
   formatDateTimeInZone,
+  getTodayCollectedAmount,
   getTodayDateStrInZone,
   getZonedParts,
 } from "@/lib/timezone";
@@ -107,16 +108,14 @@ export function Dashboard() {
     [orders, branchId],
   );
   const summary = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
     const scopedIdSet = new Set(scoped.map((o) => o.id));
+    const scopedPayments = payments.filter((p) => scopedIdSet.has(p.orderId));
     return {
-      collected: payments
-        .filter(
-          (p) =>
-            scopedIdSet.has(p.orderId) &&
-            p.at.slice(0, 10) === todayStr,
-        )
-        .reduce((n, p) => n + p.amount, 0),
+      collected: getTodayCollectedAmount(
+        scopedPayments,
+        new Date(),
+        DEFAULT_BRANCH_TIMEZONE,
+      ),
       balance: scoped.reduce((n, o) => n + collectibleOpenBalance(o), 0),
       revenue: scoped.filter((o) => o.status === "DELIVERED").reduce((n, o) => n + o.total, 0),
     };

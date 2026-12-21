@@ -86,43 +86,55 @@ export function InteractiveGuide() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [welcomeOpen, dismissWelcome]);
 
-  // Helper to query element by selector or data-tour / data-tour-id
+  // Helper to query the first VISIBLE element by selector or data-tour / data-tour-id
   const resolveTargetElement = useCallback((selector: string): Element | null => {
     if (!selector) return null;
+    const isElementVisible = (el: Element): boolean => {
+      if (typeof window === "undefined") return true;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+    };
+    const pickVisible = (cssSelector: string): Element | null => {
+      const nodes = Array.from(document.querySelectorAll(cssSelector));
+      return nodes.find(isElementVisible) ?? nodes[0] ?? null;
+    };
     try {
-      // 1. Direct query
-      const direct = document.querySelector(selector);
-      if (direct) return direct;
+      // 1. Direct query (preferring visible matches when mobile & desktop share selectors)
+      const direct = pickVisible(selector);
+      if (direct && isElementVisible(direct)) return direct;
 
       // 1b. Fallback aliases for known key targets
       if (selector.includes("quick-actions")) {
-        const qa = document.querySelector('[data-tour="quick-actions"], .app-quick-actions-trigger, button:has(.lucide-plus)');
-        if (qa) return qa;
+        const qa = pickVisible('[data-tour="quick-actions"], .app-quick-actions-trigger, button:has(.lucide-plus)');
+        if (qa && isElementVisible(qa)) return qa;
       }
       if (selector.includes("global-search")) {
-        const gs = document.querySelector('[data-tour="global-search"], .app-global-search-input, input[placeholder*="Plaka"]');
-        if (gs) return gs;
+        const gs = pickVisible('[data-tour="global-search"], .app-global-search-input, input[placeholder*="Plaka"]');
+        if (gs && isElementVisible(gs)) return gs;
       }
       if (selector.includes("branch-selector")) {
-        const bs = document.querySelector('[data-tour="branch-selector"], .app-branch-selector, [data-tour="craft-branch-switcher"]');
-        if (bs) return bs;
+        const bs = pickVisible('[data-tour="branch-selector"], .app-branch-selector, [data-tour="craft-branch-switcher"]');
+        if (bs && isElementVisible(bs)) return bs;
       }
       if (selector.includes("notifications")) {
-        const notif = document.querySelector('[data-tour="notifications"], .app-notification-trigger');
-        if (notif) return notif;
+        const notif = pickVisible('[data-tour="notifications"], .app-notification-trigger');
+        if (notif && isElementVisible(notif)) return notif;
       }
       if (selector.includes("sidebar-nav")) {
-        const nav = document.querySelector('[data-tour="sidebar-nav"], .app-nav');
-        if (nav) return nav;
+        const nav = pickVisible('[data-tour="sidebar-nav"], .app-nav');
+        if (nav && isElementVisible(nav)) return nav;
       }
 
       // 2. Also check data-tour-id if selector has data-tour
       const tourMatch = selector.match(/data-tour="([^"]+)"/);
       if (tourMatch && tourMatch[1]) {
         const idSelector = `[data-tour-id="${tourMatch[1]}"]`;
-        const alt = document.querySelector(idSelector);
+        const alt = pickVisible(idSelector);
         if (alt) return alt;
       }
+      return direct;
     } catch {}
     return null;
   }, []);
