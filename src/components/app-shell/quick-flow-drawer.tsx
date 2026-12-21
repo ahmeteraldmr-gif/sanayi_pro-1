@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo, useEffect, type ChangeEvent, type FormEvent } from "react";
+import { useState, useMemo, useEffect, useRef, type ChangeEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -116,6 +117,8 @@ export function QuickFlowDrawer({
   const [forceCreateVehicle, setForceCreateVehicle] = useState(false);
   const [matchedExistingCustomerId, setMatchedExistingCustomerId] = useState("");
   const [drawerError, setDrawerError] = useState<string>("");
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+  const regErrorRef = useRef<HTMLDivElement | null>(null);
 
   const [prevSessionKey, setPrevSessionKey] = useState(
     `${open}|${initialPlate}|${initialVehicleId}|${initialCustomerId}`,
@@ -208,9 +211,13 @@ export function QuickFlowDrawer({
       demo.branchId,
     ]);
 
-  const branchTechs = operations.employees.filter(
-    (e) => e.branchId === demo.branchId && e.active,
-  );
+  const branchTechs = useMemo(() => {
+    const sameBranch = operations.employees.filter(
+      (e) => e.branchId === demo.branchId && e.active,
+    );
+    if (sameBranch.length > 0 || demo.isDemo) return sameBranch;
+    return operations.employees.filter((e) => e.active);
+  }, [operations.employees, demo.branchId, demo.isDemo]);
 
   const sortedTechs = useMemo(() => {
     return [...branchTechs].sort((a, b) => {
@@ -264,6 +271,12 @@ export function QuickFlowDrawer({
     };
   }, [open, onOpenChange]);
 
+  useEffect(() => {
+    if (!drawerError) return;
+    errorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    regErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [drawerError]);
+
   if (!open) return null;
 
   const toggleOperation = (label: string) => {
@@ -313,7 +326,11 @@ export function QuickFlowDrawer({
 
   const handleQuickIntakeSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!foundVehicle || isSubmitting) return;
+    if (isSubmitting) return;
+    if (!foundVehicle) {
+      setDrawerError("Önce kayıtlı bir araç seçin veya yeni araç oluşturun.");
+      return;
+    }
     setDrawerError("");
     setMileageError("");
 
@@ -349,9 +366,16 @@ export function QuickFlowDrawer({
       resolvedFuel = Math.round(parsedFuel);
     }
 
+    const cleanStartDate =
+      startDate && Number.isFinite(Date.parse(`${startDate}T18:00:00+03:00`))
+        ? startDate
+        : todayDateInput();
     const techId = selectedTechId || sortedTechs[0]?.id || "unassigned";
     const dueIso = new Date(
-      Math.max(Date.now() + 4 * 3600 * 1000, Date.parse(`${startDate}T18:00:00+03:00`) || 0),
+      Math.max(
+        Date.now() + 4 * 3600 * 1000,
+        Date.parse(`${cleanStartDate}T18:00:00+03:00`) || 0,
+      ),
     ).toISOString();
 
     const orderId = pendingOrderId || crypto.randomUUID();
@@ -370,7 +394,7 @@ export function QuickFlowDrawer({
         complaint: finalComplaint,
         technicianId: techId,
         dueAt: dueIso,
-        startedAt: startDate ? `${startDate}T09:00:00+03:00` : undefined,
+        startedAt: cleanStartDate ? `${cleanStartDate}T09:00:00+03:00` : undefined,
         technicianNote: technicianNote.trim() || undefined,
         plannedOperations: opsList,
         checklist: {
@@ -387,14 +411,20 @@ export function QuickFlowDrawer({
         setDrawerError(result.error);
         return;
       }
+      if (!result.orderId) {
+        setDrawerError("İş emri oluşturulamadı. Bilgileriniz korundu; lütfen tekrar deneyin.");
+        return;
+      }
 
       setPendingOrderId("");
       onOpenChange(false);
-      if (result.orderId) {
-        router.push(`/app/work-orders/${result.orderId}`);
-      }
-    } catch {
-      setDrawerError("İş emri sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyebilirsiniz.");
+      router.push(`/app/work-orders/${result.orderId}`);
+    } catch (err) {
+      setDrawerError(
+        err instanceof Error && err.message
+          ? err.message
+          : "İş emri sunucuya kaydedilemedi. Bilgileriniz korundu; tekrar deneyebilirsiniz.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -521,7 +551,7 @@ export function QuickFlowDrawer({
 
   const showRegistrationForm = forceCreateVehicle || (!foundVehicle && (Boolean(effectivePlateLookup) || forceCreateVehicle));
 
-  return (
+  const drawerContent = (
     <div className="ux-drawer-backdrop" onClick={() => onOpenChange(false)}>
       <aside
         className="ux-quick-flow-drawer"
@@ -772,7 +802,7 @@ export function QuickFlowDrawer({
               </div>
             </div>
 
-            <form onSubmit={handleNewVehicleSubmit} className="records-form ux-drawer-quick-reg">
+            <form onSubmit={handleNewVehicleSubmit} noValidate className="records-form ux-drawer-quick-reg">
               <label>
                 Plaka *
                 <input
@@ -814,7 +844,7 @@ export function QuickFlowDrawer({
               </label>
 
               {drawerError && (
-                <div className="records-error" role="alert">
+                <div ref={regErrorRef} className="records-error" role="alert">
                   <p style={{ margin: 0 }}>{drawerError}</p>
                   {matchedExistingCustomerId && (
                     <Button
@@ -872,7 +902,7 @@ export function QuickFlowDrawer({
 
         {/* Tek Sayfa Hızlı İş Emri Oluşturma */}
         {foundVehicle && activeTab === "intake" && (
-          <form onSubmit={handleQuickIntakeSubmit} className="ux-drawer-form-flow">
+          <form onSubmit={handleQuickIntakeSubmit} noValidate className="ux-drawer-form-flow">
             <div className="ux-drawer-two-col">
               <div className="ux-drawer-field-group">
                 <label className="ux-drawer-field-label" htmlFor="quick-wo-km">
@@ -940,6 +970,7 @@ export function QuickFlowDrawer({
                     <button
                       key={tmpl.id}
                       type="button"
+                      aria-pressed={active}
                       className={`ux-template-pill ${active ? "is-selected" : ""}`}
                       onClick={() => toggleOperation(tmpl.label)}
                     >
@@ -1060,6 +1091,7 @@ export function QuickFlowDrawer({
                     <button
                       key={tech.id}
                       type="button"
+                      aria-pressed={isChosen}
                       className={`ux-tech-selector-card ${isChosen ? "is-chosen" : ""} ${isBusy ? "is-busy" : "is-available"}`}
                       onClick={() => setSelectedTechId(tech.id)}
                     >
@@ -1077,7 +1109,7 @@ export function QuickFlowDrawer({
             </div>
 
             {drawerError && (
-              <p className="records-error" role="alert">
+              <p ref={errorRef} className="records-error" role="alert">
                 {drawerError}
               </p>
             )}
@@ -1139,7 +1171,7 @@ export function QuickFlowDrawer({
 
         {/* Hızlı Randevu */}
         {foundVehicle && activeTab === "appointment" && (
-          <form onSubmit={handleAppointmentSubmit} className="ux-drawer-form-flow">
+          <form onSubmit={handleAppointmentSubmit} noValidate className="ux-drawer-form-flow">
             <div className="ux-drawer-field-group">
               <label className="ux-drawer-field-label">Randevu Tarih ve Saati</label>
               <input
@@ -1160,7 +1192,7 @@ export function QuickFlowDrawer({
               />
             </div>
             {drawerError && (
-              <p className="records-error" role="alert">
+              <p ref={errorRef} className="records-error" role="alert">
                 {drawerError}
               </p>
             )}
@@ -1175,7 +1207,7 @@ export function QuickFlowDrawer({
           foundVehicle &&
           activeTab === "payment" &&
           activeOrder && (
-            <form onSubmit={handlePaymentSubmit} className="ux-drawer-form-flow">
+            <form onSubmit={handlePaymentSubmit} noValidate className="ux-drawer-form-flow">
               <div className="ux-balance-callout">
                 <span>İş Emri {workOrderRef(activeOrder)} Açık Bakiye</span>
                 <strong>{money(collectibleOpenBalance(activeOrder))}</strong>
@@ -1195,7 +1227,7 @@ export function QuickFlowDrawer({
                 />
               </div>
               {drawerError && (
-                <p className="records-error" role="alert">
+                <p ref={errorRef} className="records-error" role="alert">
                   {drawerError}
                 </p>
               )}
@@ -1218,4 +1250,10 @@ export function QuickFlowDrawer({
       </aside>
     </div>
   );
+
+  if (typeof document === "undefined") {
+    return drawerContent;
+  }
+
+  return createPortal(drawerContent, document.body);
 }

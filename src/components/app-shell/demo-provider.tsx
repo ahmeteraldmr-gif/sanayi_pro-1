@@ -2391,9 +2391,9 @@ function DemoState({
       }
 
       const payload = res.data as {
-        workOrder: { id: string; order_number?: string };
-      };
-      const realId = payload.workOrder?.id || clientOrderId;
+        workOrder?: { id?: string; order_number?: string };
+      } | null;
+      const realId = payload?.workOrder?.id || clientOrderId;
       const parsedStart = input.startedAt ? Date.parse(input.startedAt) : NaN;
       const createdAtIso = Number.isFinite(parsedStart)
         ? new Date(parsedStart).toISOString()
@@ -2402,7 +2402,7 @@ function DemoState({
       if (!ordersRef.current.some((o) => o.id === realId)) {
         const order: WorkOrder = {
           id: realId,
-          orderNumber: payload.workOrder?.order_number,
+          orderNumber: payload?.workOrder?.order_number,
           vehicleId: vehicle.id,
           customerId: vehicle.customerId,
           branchId,

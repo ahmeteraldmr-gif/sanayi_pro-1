@@ -6514,6 +6514,7 @@
   bottom: 0;
   width: 540px;
   max-width: 100vw;
+  height: 100dvh;
   max-height: 100dvh;
   background: #ffffff;
   z-index: 9999;
@@ -6657,11 +6658,13 @@
   background: #f1f5f9;
   border-color: #94a3b8;
 }
-.ux-template-pill.active {
+.ux-template-pill.active,
+.ux-template-pill.is-selected {
   background: #eff6ff;
   border-color: #2563eb;
-  color: #2563eb;
+  color: #1d4ed8;
   font-weight: 650;
+  box-shadow: 0 0 0 1px #2563eb;
 }
 .ux-tech-cards-grid {
   display: grid;
@@ -6686,7 +6689,8 @@
 .ux-tech-selector-card:hover {
   border-color: #94a3b8;
 }
-.ux-tech-selector-card.active {
+.ux-tech-selector-card.active,
+.ux-tech-selector-card.is-chosen {
   background: #f0fdf4;
   border-color: #16a34a;
   box-shadow: 0 0 0 1px #16a34a;

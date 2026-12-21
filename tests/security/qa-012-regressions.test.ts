@@ -85,10 +85,16 @@ describe("QA-012 Regressions — Calendar, Quick Order, Finance, Istanbul Timezo
     assert.equal(parseQuickMileageInput("25000", 29000).ok, false);
 
     const drawerSrc = await readFile("src/components/app-shell/quick-flow-drawer.tsx", "utf8");
+    const appCssSrc = await readFile("src/app/app/application.css", "utf8");
     assert.ok(drawerSrc.includes('id="quick-wo-km"'));
     assert.ok(drawerSrc.includes('type="text"'));
     assert.ok(drawerSrc.includes("parseQuickMileageInput("));
     assert.ok(drawerSrc.includes("useState<string[]>([])"));
+    assert.ok(drawerSrc.includes("createPortal(drawerContent, document.body)"));
+    assert.ok(drawerSrc.includes("noValidate"));
+    assert.ok(drawerSrc.includes("if (!result.orderId)"));
+    assert.ok(appCssSrc.includes(".ux-template-pill.is-selected"));
+    assert.ok(appCssSrc.includes(".ux-tech-selector-card.is-chosen"));
   });
 
   test("Bugs #1, #2, #4, #6, #7, #8 UI & Action contracts hold", async () => {
@@ -359,6 +365,11 @@ describe("QA-012 Regressions — Calendar, Quick Order, Finance, Istanbul Timezo
         });
         assert.equal(wo2.id, wo29200Id);
 
+        await addWorkOrderLabor(client, actor, {
+          workOrderId: woNullKmId,
+          name: "Yağ Bakımı",
+          hourlyRate: 0,
+        });
         await addWorkOrderLabor(client, actor, {
           workOrderId: wo29200Id,
           name: "Yağ Bakımı",
