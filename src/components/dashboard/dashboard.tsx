@@ -29,6 +29,7 @@ import {
   money,
   number,
   statuses,
+  workOrderRef,
   type WorkOrderStatus,
 } from "@/lib/demo-data";
 import {
@@ -812,7 +813,7 @@ export function Dashboard() {
               <span className="app-attention-icon">
                 <Clock3 size={19} />
               </span>
-              <h3>#{approvalOrder.id}</h3>
+              <h3>{workOrderRef(approvalOrder)}</h3>
               <p>
                 {customerFor(approvalOrder).name} · Müşteri onayı bekleniyor
               </p>

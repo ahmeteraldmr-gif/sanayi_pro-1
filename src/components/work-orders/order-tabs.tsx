@@ -38,6 +38,7 @@ import {
   partRequestStatuses,
   pendingApprovalAmount,
   quoteStatusMeta,
+  workOrderRef,
   type IntakePhoto,
   type PartRequestStatus,
   type QuoteStatus,
@@ -432,7 +433,7 @@ export function PartsTab({ order }: { order: WorkOrder }) {
                       {req.partName} · {req.quantity} adet
                     </strong>
                     <span>
-                      {vehicle.plate} (#{order.id}) · Talep eden:{" "}
+                      {vehicle.plate} ({workOrderRef(order)}) · Talep eden:{" "}
                       {req.requestedBy} ({req.requestedAt})
                       {req.note ? ` · ${req.note}` : ""}
                     </span>

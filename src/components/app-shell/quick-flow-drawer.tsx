@@ -706,7 +706,7 @@ export function QuickFlowDrawer({
                 <span>Açık İş Emri:</span>
                 {activeOrder ? (
                   <Link href={`/app/work-orders/${activeOrder.id}`} className="ux-drawer-active-order-link">
-                    <strong>#{activeOrder.id}</strong> <StatusBadge status={activeOrder.status} short />
+                    <strong>{workOrderRef(activeOrder)}</strong> <StatusBadge status={activeOrder.status} short />
                   </Link>
                 ) : (
                   <strong className="ux-text-success">Yok (Yeni iş emri açılabilir)</strong>

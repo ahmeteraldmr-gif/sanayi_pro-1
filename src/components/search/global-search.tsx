@@ -28,6 +28,7 @@ import {
   formatPlate,
   formatVehicleMakeModel,
   isActive,
+  latestVehicleMileage,
   normalizeSearch,
   number,
   money,
@@ -111,10 +112,7 @@ export function GlobalSearch() {
         (sum, item) => sum + collectibleOpenBalance(item),
         0,
       );
-      const latestMileage = Math.max(
-        vehicle.lastService?.mileage ?? 0,
-        ...vehicleOrders.map((o) => o.intakeMileage || 0),
-      );
+      const latestMileage = latestVehicleMileage(vehicle, vehicleOrders);
       const lastServiceDate =
         vehicle.lastService?.date ??
         (vehicleOrders[0] ? "Aktif servis" : "Kayıt yok");
@@ -134,7 +132,9 @@ export function GlobalSearch() {
           ? `${number(Math.ceil((latestMileage + 10000) / 5000) * 5000)} km · Periyodik bakım`
           : "10.000 km sonra";
       const baseText = normalizeSearch(
-        `${vehicle.plate}${vehicle.model}${customer.name}${customer.phone}${vehicleOrders.map((o) => o.id).join("")}`,
+        `${vehicle.plate}${vehicle.model}${customer.name}${customer.phone}${vehicleOrders
+          .map((o) => `${workOrderRef(o)}${o.orderNumber ?? ""}${o.id}`)
+          .join("")}`,
       );
       return {
         vehicle,
@@ -160,7 +160,9 @@ export function GlobalSearch() {
       if (searchToken && !item.baseText.includes(searchToken)) continue;
       const order = searchToken
         ? (item.vehicleOrders.find((o) =>
-            normalizeSearch(o.id).includes(searchToken),
+            normalizeSearch(
+              `${workOrderRef(o)}${o.orderNumber ?? ""}${o.id}`,
+            ).includes(searchToken),
           ) ?? item.primaryOrder)
         : item.primaryOrder;
       out.push({

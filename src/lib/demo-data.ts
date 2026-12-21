@@ -975,13 +975,27 @@ export function nowDateTimeLabel(date: Date = new Date()) {
   return `${istanbulLongDateFormatter.format(date)} · ${istanbulTimeFormatter.format(date)}`;
 }
 
+export function latestVehicleMileage(
+  vehicle: Pick<Vehicle, "mileage" | "lastService"> | null | undefined,
+  vehicleOrders: readonly Pick<WorkOrder, "intakeMileage">[],
+): number {
+  if (!vehicle) return 0;
+  return Math.max(
+    vehicle.mileage ?? 0,
+    vehicle.lastService?.mileage ?? 0,
+    ...vehicleOrders.map((o) => o.intakeMileage ?? 0),
+  );
+}
+
 export function workOrderRef(
   order: Pick<WorkOrder, "id" | "orderNumber">,
 ): string {
   const raw = (order.orderNumber ?? "").trim();
   if (raw) return raw.startsWith("#") ? raw : `#${raw}`;
-  if (order.id.toUpperCase().startsWith("WO-")) return `#${order.id}`;
-  return `#WO-${order.id.slice(0, 8).toUpperCase()}`;
+  const trimmedId = order.id.trim();
+  if (trimmedId.toUpperCase().startsWith("#WO-")) return trimmedId;
+  if (trimmedId.toUpperCase().startsWith("WO-")) return `#${trimmedId}`;
+  return `#WO-${trimmedId.slice(0, 8).toUpperCase()}`;
 }
 
 export function effectiveQuoteStatus(order: WorkOrder): QuoteStatus {

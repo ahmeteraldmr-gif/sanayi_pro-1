@@ -23,7 +23,11 @@ import {
   getTodayCollectedAmount,
   isSameDayInZone,
 } from "../../src/lib/timezone";
-import { parseQuickMileageInput } from "../../src/lib/demo-data";
+import {
+  latestVehicleMileage,
+  parseQuickMileageInput,
+  workOrderRef,
+} from "../../src/lib/demo-data";
 import { TRAINING_TRACKS, INITIAL_TRAINING_PROGRESS } from "../../src/lib/training-data";
 
 const uuid = (n: number) =>
@@ -424,6 +428,84 @@ describe("QA-012 Regressions — Calendar, Quick Order, Finance, Istanbul Timezo
       assert.equal(Number(verified.woRows[1]?.grand_total), 100);
       assert.equal(Number(verified.woRows[1]?.paid_amount), 100);
       assert.deepEqual(verified.payRows.map((r) => Number(r.amount)), [40, 60]);
+    });
+
+    test("Global Search mileage & readable workOrderRef regressions (QA-014)", async () => {
+      assert.equal(
+        latestVehicleMileage(
+          { mileage: 34000, lastService: null },
+          [{ intakeMileage: null }],
+        ),
+        34000,
+      );
+      assert.equal(
+        latestVehicleMileage(
+          { mileage: 34000, lastService: { date: "2026-10-01", title: "Bakım", mileage: 31000 } },
+          [{ intakeMileage: 35200 }, { intakeMileage: null }],
+        ),
+        35200,
+      );
+      assert.equal(
+        latestVehicleMileage({ mileage: undefined, lastService: null }, [{ intakeMileage: null }]),
+        0,
+      );
+
+      assert.equal(
+        workOrderRef({
+          id: "96cf5ed2-856a-4e74-96a8-2471ecc9fec5",
+          orderNumber: "WO-2026-C9FEC5",
+        }),
+        "#WO-2026-C9FEC5",
+      );
+      assert.equal(
+        workOrderRef({
+          id: "WO-2026-C9FEC5",
+          orderNumber: undefined,
+        }),
+        "#WO-2026-C9FEC5",
+      );
+
+      const v34kId = uuid(3101);
+      const woNoKmId = "96cf5ed2-856a-4e74-96a8-2471ec719b41";
+      await asRuntime(async (client, actor) => {
+        const veh = await createVehicle(client, actor, {
+          id: v34kId,
+          customerId,
+          plate: "31 QAT 2113",
+          brand: "Renault",
+          model: "Megane",
+          year: 2021,
+          kilometer: 34000,
+        });
+        assert.equal(veh.kilometer, 34000);
+
+        const wo = await createWorkOrder(client, actor, {
+          id: woNoKmId,
+          customerId,
+          vehicleId: v34kId,
+          primaryTechnicianId: staffId,
+          complaint: "Hızlı kontrol",
+          intakeKilometer: null,
+        });
+        assert.match(wo.order_number, /^WO-\d{4}-719B41$/);
+      });
+
+      const dbCheck = await asRuntime(async (client) => {
+        const vRes = await client.query<{ kilometer: number | null; last_service_at: string | null }>(
+          "SELECT kilometer, last_service_at::text FROM sanayipro.vehicles WHERE id = $1",
+          [v34kId],
+        );
+        const wRes = await client.query<{ order_number: string; intake_kilometer: number | null }>(
+          "SELECT order_number, intake_kilometer FROM sanayipro.work_orders WHERE id = $1",
+          [woNoKmId],
+        );
+        return { vehicle: vRes.rows[0], workOrder: wRes.rows[0] };
+      });
+
+      assert.equal(dbCheck.vehicle?.kilometer, 34000);
+      assert.equal(dbCheck.vehicle?.last_service_at, null);
+      assert.equal(dbCheck.workOrder?.intake_kilometer, null);
+      assert.match(dbCheck.workOrder?.order_number ?? "", /^WO-\d{4}-719B41$/);
     });
   });
 });

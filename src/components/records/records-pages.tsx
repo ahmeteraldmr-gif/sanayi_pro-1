@@ -55,6 +55,7 @@ import {
   deliveryLabel,
   formatVehicleMakeModel,
   isActive,
+  latestVehicleMileage,
   money,
   normalizeSearch,
   number,
@@ -126,7 +127,9 @@ export function RecordsDirectory({
       const searchable = normalizeSearch(
         `${customer.name}${customer.phone}${customer.email ?? ""}${ownedVehicles
           .map((v) => `${v.plate}${v.brand ?? ""}${v.model}`)
-          .join("")}${customerOrders.map((o) => o.id).join("")}`,
+          .join("")}${customerOrders
+          .map((o) => `${workOrderRef(o)}${o.orderNumber ?? ""}${o.id}`)
+          .join("")}`,
       );
 
       return {
@@ -338,7 +341,7 @@ export function RecordsDirectory({
                           href={`/app/work-orders/${activeOrder.id}`}
                           className="ux-unified-order-link"
                         >
-                          <strong>#{activeOrder.id}</strong>
+                          <strong>{workOrderRef(activeOrder)}</strong>
                           <small>{activeOrder.complaint}</small>
                         </Link>
                       ) : (
@@ -863,12 +866,9 @@ export function CustomerDetail({
 
   const selectedMileage = useMemo(() => {
     if (!activeVehicle) return 0;
-    return Math.max(
-      activeVehicle.mileage ?? 0,
-      activeVehicle.lastService?.mileage ?? 0,
-      ...relatedOrders
-        .filter((o) => o.vehicleId === activeVehicle.id)
-        .map((o) => o.intakeMileage || 0),
+    return latestVehicleMileage(
+      activeVehicle,
+      relatedOrders.filter((o) => o.vehicleId === activeVehicle.id),
     );
   }, [activeVehicle, relatedOrders]);
 
@@ -1486,12 +1486,20 @@ export function CustomerDetail({
               <div className="ux-recent-payments-sub">
                 <h4>Son Tahsilat İşlemleri</h4>
                 <ul>
-                  {customerPayments.map((p) => (
-                    <li key={p.id}>
-                      <span>İş Emri #{p.orderId}</span>
-                      <strong>{money(p.amount)}</strong>
-                    </li>
-                  ))}
+                  {customerPayments.map((p) => {
+                    const matchedOrder = relatedOrders.find(
+                      (o) => o.id === p.orderId,
+                    );
+                    const orderCode = matchedOrder
+                      ? workOrderRef(matchedOrder)
+                      : workOrderRef({ id: p.orderId });
+                    return (
+                      <li key={p.id}>
+                        <span>İş Emri {orderCode}</span>
+                        <strong>{money(p.amount)}</strong>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}

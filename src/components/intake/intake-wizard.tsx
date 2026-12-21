@@ -37,6 +37,7 @@ import {
   isActive,
   normalizeSearch,
   number,
+  workOrderRef,
   type IntakePhoto,
 } from "@/lib/demo-data";
 import {
@@ -452,7 +453,7 @@ export function IntakeWizard({
                     <div className="records-error">
                       <p>Bu aracın aktif iş emri var; tekrar kabul açılamaz.</p>
                       <Link href={`/app/work-orders/${active.id}`}>
-                        #{active.id} iş emrini aç <ArrowRight size={16} />
+                        {workOrderRef(active)} iş emrini aç <ArrowRight size={16} />
                       </Link>
                     </div>
                   )}
