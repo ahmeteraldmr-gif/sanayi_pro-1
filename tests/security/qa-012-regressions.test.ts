@@ -8,6 +8,8 @@ import {
 } from "../../src/server/onboarding-core";
 import {
   addWorkOrderLabor,
+  addWorkOrderNote,
+  assignTechnicianToWorkOrder,
   createAppointment,
   createCustomer,
   createStaffMember,
@@ -506,6 +508,114 @@ describe("QA-012 Regressions — Calendar, Quick Order, Finance, Istanbul Timezo
       assert.equal(dbCheck.vehicle?.last_service_at, null);
       assert.equal(dbCheck.workOrder?.intake_kilometer, null);
       assert.match(dbCheck.workOrder?.order_number ?? "", /^WO-\d{4}-719B41$/);
+    });
+
+    test("Internal note author comes from authenticated user (Owner vs Technician) and persists across technician reassignment (QA-016)", async () => {
+      const woNotesId = uuid(3201);
+      const vNotesId = uuid(3202);
+      const techUserId = uuid(999);
+      let secondStaffId = "";
+
+      // Create second technician staff + separate vehicle + separate technician Auth/UserProfile + branch membership
+      await asRuntime(async (client, actor) => {
+        const s2 = await createStaffMember(client, actor, {
+          fullName: "QA İkinci Usta",
+          roleTitle: "Usta",
+          specialty: "Elektrik",
+        });
+        secondStaffId = s2.id;
+
+        await createVehicle(client, actor, {
+          id: vNotesId,
+          customerId,
+          plate: "31 NOT 3202",
+          brand: "Ford",
+          model: "Focus",
+          year: 2022,
+        });
+
+        await createWorkOrder(client, actor, {
+          id: woNotesId,
+          customerId,
+          vehicleId: vNotesId,
+          primaryTechnicianId: staffId, // Assigned tech is "Test Usta", NOT owner "Aykut QA"
+          complaint: "İç not yazar testi",
+        });
+
+        // Owner adds a note: author MUST be session owner "Aykut QA", NOT assigned tech "Test Usta"
+        await addWorkOrderNote(client, actor, {
+          workOrderId: woNotesId,
+          content: "İşletme sahibi notu",
+        });
+
+        // Reassign work order to second technician: prior note's author MUST NOT change!
+        await assignTechnicianToWorkOrder(client, actor, {
+          workOrderId: woNotesId,
+          staffMemberId: secondStaffId,
+        });
+      });
+
+      // Provision technician Auth user & membership directly under superuser/migrator for isolated second-user login test
+      await db.query("INSERT INTO auth.users(id) VALUES ($1)", [techUserId]);
+      await db.query("INSERT INTO sanayipro.user_profiles(id, display_name) VALUES ($1, $2)", [
+        techUserId,
+        "QA Usta Filtre",
+      ]);
+      const techRoleRes = await db.query<{ id: string }>(
+        "SELECT id FROM sanayipro.roles WHERE organization_id = $1 AND code = 'technician' LIMIT 1",
+        [orgId],
+      );
+      const ownerRoleRes = await db.query<{ id: string }>(
+        "SELECT id FROM sanayipro.roles WHERE organization_id = $1 AND code = 'owner' LIMIT 1",
+        [orgId],
+      );
+      const techRoleId = techRoleRes.rows[0]?.id ?? ownerRoleRes.rows[0]?.id;
+      await db.query(
+        "INSERT INTO sanayipro.organization_memberships(organization_id, user_id, role_id) VALUES ($1, $2, $3)",
+        [orgId, techUserId, techRoleId],
+      );
+      await db.query(
+        "INSERT INTO sanayipro.branch_memberships(branch_id, organization_id, user_id, role_id) VALUES ($1, $2, $3, $4)",
+        [branchId, orgId, techUserId, techRoleId],
+      );
+
+      // Technician user writes a note -> saved with "QA Usta Filtre"
+      await db.transaction(async (tx) => {
+        await tx.exec("SET LOCAL ROLE sanayipro_runtime");
+        await tx.query(
+          "SELECT set_config('request.jwt.claims',$1,true), set_config('app.organization_id',$2,true), set_config('app.branch_id',$3,true)",
+          [JSON.stringify({ sub: techUserId, role: "authenticated" }), orgId, branchId],
+        );
+        const client = txAsOperationalClient(tx);
+        await addWorkOrderNote(
+          client,
+          {
+            userId: techUserId,
+            organizationId: orgId,
+            branchId,
+            actorName: "QA Usta Filtre",
+            actorRole: "Teknisyen",
+          },
+          {
+            workOrderId: woNotesId,
+            content: "Teknisyen notu",
+          },
+        );
+      });
+
+      const notesCheck = await asRuntime(async (client) => {
+        const res = await client.query<{ content: string; author_name: string }>(
+          "SELECT content, author_name FROM sanayipro.work_order_notes WHERE work_order_id = $1 ORDER BY created_at ASC, id ASC",
+          [woNotesId],
+        );
+        return res.rows;
+      });
+
+      assert.equal(notesCheck.length, 2);
+      const ownerNote = notesCheck.find((n) => n.content === "İşletme sahibi notu");
+      const techNote = notesCheck.find((n) => n.content === "Teknisyen notu");
+      assert.equal(ownerNote?.author_name, "Aykut QA");
+      assert.equal(techNote?.author_name, "QA Usta Filtre");
     });
   });
 });

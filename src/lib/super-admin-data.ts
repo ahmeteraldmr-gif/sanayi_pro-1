@@ -169,3 +169,130 @@ export const INITIAL_BUSINESSES: PlatformBusiness[] = [];
 export const INITIAL_EXTENSION_LOGS: SubscriptionHistoryRecord[] = [];
 
 export const INITIAL_PLATFORM_PAYMENTS: PlatformPaymentRecord[] = [];
+
+export type TenantSubscriptionStatus = "NONE" | BusinessStatus;
+
+export type ResolvedTenantSubscription = {
+  status: TenantSubscriptionStatus;
+  organizationName: string;
+  ownerName: string;
+  packageName?: string;
+  startDate?: string;
+  endDate?: string;
+  remainingDays?: number;
+  features: string[];
+};
+
+const PACKAGE_BY_PLAN: Record<string, PlatformPackage> = {
+  baslangic: PLATFORM_PACKAGES[0],
+  standart: PLATFORM_PACKAGES[1],
+  atolye: PLATFORM_PACKAGES[1],
+  pro: PLATFORM_PACKAGES[2],
+  profesyonel: PLATFORM_PACKAGES[2],
+};
+
+function toIsoDateOnly(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 10);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toISOString().slice(0, 10);
+}
+
+export function resolveTenantSubscription(input: {
+  activeTenantInfo?: {
+    organizationId?: string;
+    organizationName?: string;
+    displayName?: string;
+    createdAt?: string;
+    plan?: string;
+    subscriptionStartDate?: string;
+    subscriptionEndDate?: string;
+    subscriptionPackageName?: string;
+    subscriptionSuspended?: boolean;
+  } | null;
+  localBusinesses?: readonly PlatformBusiness[];
+  serverBackendReady?: boolean;
+  referenceDateStr?: string;
+}): ResolvedTenantSubscription {
+  const info = input.activeTenantInfo;
+  const organizationId = info?.organizationId?.trim() || "";
+  const organizationName = info?.organizationName?.trim() || "";
+  const ownerFromSession = info?.displayName?.trim() || organizationName || "";
+
+  // Match super-admin local repository ONLY in local non-backend mode and strictly by organizationId
+  const matchedBiz =
+    !input.serverBackendReady && organizationId
+      ? (input.localBusinesses ?? []).find(
+          (b) => b.organizationId && b.organizationId === organizationId,
+        )
+      : undefined;
+
+  if (matchedBiz && toIsoDateOnly(matchedBiz.endDate)) {
+    const endDate = toIsoDateOnly(matchedBiz.endDate)!;
+    const startDate = toIsoDateOnly(matchedBiz.startDate);
+    const remainingDays = calculateRemainingDays(endDate, input.referenceDateStr);
+    const status = calculateBusinessStatus(
+      endDate,
+      matchedBiz.isSuspended,
+      input.referenceDateStr,
+    );
+    const pkg =
+      PLATFORM_PACKAGES.find((p) => p.id === matchedBiz.packageId) ??
+      PACKAGE_BY_PLAN[matchedBiz.packageName.toLowerCase()];
+    return {
+      status,
+      organizationName: matchedBiz.name || organizationName,
+      ownerName: matchedBiz.ownerName || ownerFromSession,
+      packageName: matchedBiz.packageName || pkg?.name || "SanayiPro Paketi",
+      startDate,
+      endDate,
+      remainingDays,
+      features: pkg?.features ?? [],
+    };
+  }
+
+  const endDate = toIsoDateOnly(info?.subscriptionEndDate);
+  if (!endDate) {
+    return {
+      status: "NONE",
+      organizationName,
+      ownerName: ownerFromSession,
+      features: [],
+    };
+  }
+
+  const startDate =
+    toIsoDateOnly(info?.subscriptionStartDate) || toIsoDateOnly(info?.createdAt);
+  const remainingDays = calculateRemainingDays(endDate, input.referenceDateStr);
+  const status = calculateBusinessStatus(
+    endDate,
+    Boolean(info?.subscriptionSuspended),
+    input.referenceDateStr,
+  );
+  const planKey = (info?.plan || "").trim().toLowerCase();
+  const matchedPkg =
+    PACKAGE_BY_PLAN[planKey] ??
+    PLATFORM_PACKAGES.find(
+      (p) =>
+        p.name.toLowerCase() ===
+        (info?.subscriptionPackageName || "").trim().toLowerCase(),
+    );
+
+  return {
+    status,
+    organizationName,
+    ownerName: ownerFromSession,
+    packageName:
+      info?.subscriptionPackageName?.trim() ||
+      matchedPkg?.name ||
+      "Aktif İşletme Lisansı",
+    startDate,
+    endDate,
+    remainingDays,
+    features: matchedPkg?.features ?? [],
+  };
+}

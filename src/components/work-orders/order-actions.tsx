@@ -17,7 +17,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useDemo } from "@/components/app-shell/demo-provider";
-import { useOperations } from "@/components/modules/operations-store";
 import {
   allowedTransitions,
   collectibleOpenBalance,
@@ -259,16 +258,9 @@ export function AddNote({
   orderId: string;
   compact?: boolean;
 }) {
-  const { addNote, orders, technicianFor } = useDemo();
-  const { data: operations } = useOperations();
-  const order = orders.find((o) => o.id === orderId);
-  const defaultAuthor = order
-    ? technicianFor(order.technicianId).name
-    : "Ahmet";
+  const { addNote, currentUser } = useDemo();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [author, setAuthor] = useState(defaultAuthor);
-  const staffOptions = operations.employees.filter((e) => e.active);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -289,25 +281,14 @@ export function AddNote({
           onSubmit={(event) => {
             event.preventDefault();
             if (!text.trim()) return;
-            addNote(orderId, text, author);
+            addNote(orderId, text);
             setText("");
             setOpen(false);
           }}
         >
-          <label htmlFor="order-note-author" className="app-field-label">
-            Yazan Personel
-            <select
-              id="order-note-author"
-              value={author}
-              onChange={(event) => setAuthor(event.target.value)}
-            >
-              {staffOptions.map((emp) => (
-                <option key={emp.id} value={emp.name}>
-                  {emp.name} ({emp.role})
-                </option>
-              ))}
-            </select>
-          </label>
+          <p className="app-field-label">
+            Yazan Personel: <strong>{currentUser.name}</strong> ({currentUser.role})
+          </p>
           <label htmlFor="order-note">Dahili Not İçeriği</label>
           <textarea
             id="order-note"

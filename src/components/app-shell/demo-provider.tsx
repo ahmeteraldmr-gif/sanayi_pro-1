@@ -286,7 +286,12 @@ type DemoContextValue = {
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionStartDate?: string;
+    subscriptionEndDate?: string;
+    subscriptionPackageName?: string;
+    subscriptionSuspended?: boolean;
   } | null;
+  serverBackendReady: boolean;
   switchBranch: (branchId: CraftsmanBranchId) => Promise<void>;
   faultHistory: readonly {
     id: string;
@@ -344,7 +349,10 @@ export function DemoProvider({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionStartDate?: string;
     subscriptionEndDate?: string;
+    subscriptionPackageName?: string;
+    subscriptionSuspended?: boolean;
   } | null;
   initialServerData?: ServerWorkspaceSnapshot | null;
   serverBackendReady?: boolean;
@@ -403,7 +411,10 @@ function DemoState({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionStartDate?: string;
     subscriptionEndDate?: string;
+    subscriptionPackageName?: string;
+    subscriptionSuspended?: boolean;
   } | null;
   scope: StorageScope;
   initialServerData?: ServerWorkspaceSnapshot | null;
@@ -2163,7 +2174,6 @@ function DemoState({
         ) + 1;
       const id = `WO-2026-${String(sequence).padStart(5, "0")}`;
       const assignedTech = technicians.find((item) => item.id === input.technicianId);
-      const techName = assignedTech?.name ?? "Atanmadı";
       const parsedStart = input.startedAt ? Date.parse(input.startedAt) : NaN;
       const createdAtIso = Number.isFinite(parsedStart)
         ? new Date(parsedStart).toISOString()
@@ -2182,7 +2192,7 @@ function DemoState({
             {
               id: `note-init-1-${crypto.randomUUID()}`,
               text: cleanNote,
-              author: techName === "Atanmadı" ? userName : techName,
+              author: userName,
               createdAt: nowDateTimeLabel(),
             },
           ]
@@ -2267,7 +2277,6 @@ function DemoState({
           dueAt: order.dueAt,
           plannedOperations: plannedOps,
           initialNote: cleanNote || undefined,
-          authorName: techName === "Atanmadı" ? userName : techName,
         }).then((res) => {
           if (!res.ok) {
             setOrders(prevOrders);
@@ -2351,8 +2360,7 @@ function DemoState({
       }
 
       const assignedTech = technicians.find((item) => item.id === input.technicianId);
-      const techName = assignedTech?.name ?? "Atanmadı";
-      const authorName = techName === "Atanmadı" ? userName : techName;
+      const authorName = userName;
       const plannedOps = (input.plannedOperations ?? [])
         .map((op) => op.trim())
         .filter(Boolean);
@@ -2382,7 +2390,6 @@ function DemoState({
         dueAt: input.dueAt,
         plannedOperations: plannedOps,
         initialNote: cleanNote || undefined,
-        authorName,
       });
 
       if (!res.ok) {
@@ -2687,7 +2694,7 @@ function DemoState({
   );
 
   const addNote = useCallback(
-    (id: string, text: string, author = "Ahmet") => {
+    (id: string, text: string, author?: string) => {
       if (!canPersistLocally && !serverBackendReady) {
         announce(
           "Sunucu veritabanı bağlantısı yapılandırılmamış. Not kaydedilemedi.",
@@ -2696,7 +2703,12 @@ function DemoState({
       }
       const trimmed = text.trim();
       if (!trimmed || trimmed.length > 2000) return;
-      const cleanAuthor = author.trim() || "Ahmet";
+      const cleanAuthor =
+        !isDemoMode && serverBackendReady
+          ? userName
+          : author?.trim() || userName;
+      const tempNoteId = `note-${ordersRef.current.length + 1}-${crypto.randomUUID()}`;
+      const timelineId = `demo-${ordersRef.current.length}-${crypto.randomUUID()}`;
       const prevOrders = ordersRef.current;
       setOrders((current) =>
         current.map((order) =>
@@ -2707,7 +2719,7 @@ function DemoState({
                 notes: [
                   ...order.notes,
                   {
-                    id: `note-${order.notes.length + 1}-${crypto.randomUUID()}`,
+                    id: tempNoteId,
                     text: trimmed,
                     author: cleanAuthor,
                     createdAt: nowDateTimeLabel(),
@@ -2717,7 +2729,7 @@ function DemoState({
                 timeline: [
                   ...order.timeline,
                   {
-                    id: `demo-${order.timeline.length}-${crypto.randomUUID()}`,
+                    id: timelineId,
                     time: nowTimeLabel(),
                     text: `${cleanAuthor} bir personel iç notu ekledi`,
                   },
@@ -2730,12 +2742,44 @@ function DemoState({
         void persistWorkOrderNoteAction({
           workOrderId: id,
           content: trimmed,
-          authorName: cleanAuthor,
         }).then((res) => {
           if (!res.ok) {
             setOrders(prevOrders);
             announce(res.error);
           } else {
+            const saved = res.data as {
+              id?: string;
+              author_name?: string;
+              created_at?: string;
+            } | null;
+            if (saved?.id || saved?.author_name) {
+              setOrders((current) =>
+                current.map((order) =>
+                  order.id === id
+                    ? {
+                        ...order,
+                        notes: order.notes.map((n) =>
+                          n.id === tempNoteId
+                            ? {
+                                ...n,
+                                id: saved.id || n.id,
+                                author: saved.author_name || n.author,
+                              }
+                            : n,
+                        ),
+                        timeline: order.timeline.map((t) =>
+                          t.id === timelineId && saved.author_name
+                            ? {
+                                ...t,
+                                text: `${saved.author_name} bir personel iç notu ekledi`,
+                              }
+                            : t,
+                        ),
+                      }
+                    : order,
+                ),
+              );
+            }
             announce("Personel iç notu veritabanına kaydedildi.");
           }
         });
@@ -2743,7 +2787,7 @@ function DemoState({
       }
       announce("Personel iç notu kaydedildi.");
     },
-    [canPersistLocally, isDemoMode, serverBackendReady, setOrders, announce],
+    [canPersistLocally, isDemoMode, serverBackendReady, userName, setOrders, announce],
   );
 
   const recordApproval = useCallback(
@@ -3326,6 +3370,7 @@ function DemoState({
   const contextValue = useMemo<DemoContextValue>(
     () => ({
       isDemo: isDemoMode,
+      serverBackendReady,
       branchLabel,
       technicianFor,
       updateOrder,
@@ -3379,6 +3424,7 @@ function DemoState({
     }),
     [
       isDemoMode,
+      serverBackendReady,
       branchLabel,
       currentUser,
       activeBranchProfile,

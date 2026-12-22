@@ -36,22 +36,30 @@ async function resolveTenant(
     include: { organization: true },
   });
   if (!branch) throw new AccessError("FORBIDDEN", 403);
-  const roleRows = await tx.$queryRaw<{ code: string; name: string }[]>`
-    SELECT r.code, r.name
-    FROM sanayipro.branch_memberships bm
-    JOIN sanayipro.roles r ON r.id = bm.role_id AND r.organization_id = bm.organization_id
-    WHERE bm.branch_id = ${selection.branchId}::uuid
-      AND bm.organization_id = ${selection.organizationId}::uuid
-      AND bm.user_id = sanayipro.current_user_id()
-      AND bm.active = true
-    LIMIT 1
-  `;
+  const [roleRows, profile] = await Promise.all([
+    tx.$queryRaw<{ code: string; name: string }[]>`
+      SELECT r.code, r.name
+      FROM sanayipro.branch_memberships bm
+      JOIN sanayipro.roles r ON r.id = bm.role_id AND r.organization_id = bm.organization_id
+      WHERE bm.branch_id = ${selection.branchId}::uuid
+        AND bm.organization_id = ${selection.organizationId}::uuid
+        AND bm.user_id = sanayipro.current_user_id()
+        AND bm.active = true
+      LIMIT 1
+    `,
+    tx.userProfile.findFirst({
+      where: { id: userId },
+      select: { displayName: true },
+    }),
+  ]);
   const activeRole = roleRows[0] ?? { code: "member", name: "Atölye Personeli" };
   return Object.freeze({
     ...selection,
     userId,
     organizationName: branch.organization.name,
+    organizationActive: branch.organization.active,
     branchName: branch.name,
+    userDisplayName: profile?.displayName?.trim() || undefined,
     roleCode: activeRole.code,
     roleName: activeRole.name,
     permissions: Object.freeze(granted),

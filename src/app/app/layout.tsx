@@ -39,7 +39,10 @@ export default async function AppLayout({
     isDemo?: boolean;
     createdAt?: string;
     plan?: string;
+    subscriptionStartDate?: string;
     subscriptionEndDate?: string;
+    subscriptionPackageName?: string;
+    subscriptionSuspended?: boolean;
   } | null = null;
   let initialServerData: ServerWorkspaceSnapshot | null = null;
   const serverBackendReady = backendConfigured();
@@ -56,18 +59,45 @@ export default async function AppLayout({
       const meta = verifiedUser.user_metadata as
         | Record<string, unknown>
         | undefined;
+      const subscriptionEndDate =
+        typeof meta?.subscription_end_date === "string" && meta.subscription_end_date.trim()
+          ? meta.subscription_end_date.trim()
+          : typeof meta?.subscriptionEndDate === "string" && meta.subscriptionEndDate.trim()
+            ? meta.subscriptionEndDate.trim()
+            : undefined;
+      const subscriptionStartDate =
+        typeof meta?.subscription_start_date === "string" && meta.subscription_start_date.trim()
+          ? meta.subscription_start_date.trim()
+          : typeof meta?.subscriptionStartDate === "string" && meta.subscriptionStartDate.trim()
+            ? meta.subscriptionStartDate.trim()
+            : undefined;
+      const subscriptionPackageName =
+        typeof meta?.subscription_package === "string" && meta.subscription_package.trim()
+          ? meta.subscription_package.trim()
+          : typeof meta?.subscriptionPackageName === "string" && meta.subscriptionPackageName.trim()
+            ? meta.subscriptionPackageName.trim()
+            : undefined;
+      const subscriptionSuspended =
+        tenant.organizationActive === false ||
+        meta?.subscription_suspended === true ||
+        meta?.subscriptionSuspended === true;
       activeTenantInfo = {
         organizationId: tenant.organizationId,
         branchId: tenant.branchId,
         organizationName: tenant.organizationName,
         branchName: tenant.branchName,
         displayName:
-          typeof meta?.display_name === "string" ? meta.display_name : undefined,
+          tenant.userDisplayName ||
+          (typeof meta?.display_name === "string" ? meta.display_name : undefined),
         role: tenant.roleName || "İşletme Sahibi",
         branchSlug: undefined,
         isDemo: false,
         createdAt: verifiedUser.created_at,
         plan: typeof meta?.selected_plan === "string" ? meta.selected_plan : undefined,
+        subscriptionStartDate,
+        subscriptionEndDate,
+        subscriptionPackageName,
+        subscriptionSuspended,
       };
       initialServerData = await loadTenantWorkspaceSnapshot();
       const rawSettings =

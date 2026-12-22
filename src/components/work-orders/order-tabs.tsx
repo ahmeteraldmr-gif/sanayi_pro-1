@@ -527,8 +527,7 @@ export function PartsTab({ order }: { order: WorkOrder }) {
 }
 
 export function HistoryTab({ order }: { order: WorkOrder }) {
-  const { addNote, technicianFor } = useDemo();
-  const tech = technicianFor(order.technicianId);
+  const { addNote, currentUser } = useDemo();
   const [noteText, setNoteText] = useState("");
   const [showFullTimeline, setShowFullTimeline] = useState(false);
   const [showFullNotes, setShowFullNotes] = useState(false);
@@ -536,7 +535,7 @@ export function HistoryTab({ order }: { order: WorkOrder }) {
   function handleSendNote(e: React.FormEvent) {
     e.preventDefault();
     if (!noteText.trim()) return;
-    addNote(order.id, noteText.trim(), tech.name);
+    addNote(order.id, noteText.trim());
     setNoteText("");
   }
 
@@ -599,7 +598,7 @@ export function HistoryTab({ order }: { order: WorkOrder }) {
           <input
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
-            placeholder={`Not yazın (${tech.name} olarak kaydedilir)...`}
+            placeholder={`Not yazın (${currentUser.name} olarak kaydedilir)...`}
             aria-label="Personel iç notu"
           />
           <Button type="submit" size="sm" disabled={!noteText.trim()}>

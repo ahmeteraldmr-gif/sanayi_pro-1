@@ -106,12 +106,12 @@ function prismaTxToSqlClient(tx: TenantTransaction): OperationalSqlClient {
   };
 }
 
-function toActor(tenant: TenantContext, actorName?: string): OperationalActor {
+function toActor(tenant: TenantContext): OperationalActor {
   return {
     organizationId: tenant.organizationId,
     branchId: tenant.branchId,
     userId: tenant.userId,
-    actorName: actorName || tenant.organizationName,
+    actorName: tenant.userDisplayName || tenant.roleName || "Kullanıcı",
     actorRole: tenant.roleName || "İşletme Sahibi",
   };
 }
@@ -555,11 +555,10 @@ export async function serverCreateWorkOrderBundle(input: {
   dueAt?: string | null;
   plannedOperations?: readonly string[];
   initialNote?: string;
-  authorName?: string;
 }) {
   return withTenantAuthorization("work_orders.write", async (tx, tenant) => {
     const sql = prismaTxToSqlClient(tx);
-    const actor = toActor(tenant, input.authorName);
+    const actor = toActor(tenant);
 
     if (input.id && isUuid(input.id)) {
       const existing = await sql.query<{
@@ -675,12 +674,11 @@ export async function serverUpdateWorkOrderStatus(input: {
 export async function serverAddWorkOrderNote(input: {
   workOrderId: string;
   content: string;
-  authorName?: string;
 }) {
   return withTenantAuthorization("work_orders.write", async (tx, tenant) =>
     addWorkOrderNote(
       prismaTxToSqlClient(tx),
-      toActor(tenant, input.authorName),
+      toActor(tenant),
       input,
     ),
   );

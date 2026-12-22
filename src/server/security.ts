@@ -54,7 +54,9 @@ export type TenantContext = TenantSelection &
   Readonly<{
     userId: string;
     organizationName: string;
+    organizationActive?: boolean;
     branchName: string;
+    userDisplayName?: string;
     roleCode?: string;
     roleName?: string;
     permissions: readonly string[];

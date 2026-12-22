@@ -170,7 +170,6 @@ export async function persistWorkOrderBundleAction(input: {
   dueAt?: string | null;
   plannedOperations?: readonly string[];
   initialNote?: string;
-  authorName?: string;
 }) {
   return runAuthorizedAction("work_order.create_bundle", () =>
     serverCreateWorkOrderBundle(input),
@@ -199,7 +198,6 @@ export async function persistWorkOrderStatusAction(input: {
 export async function persistWorkOrderNoteAction(input: {
   workOrderId: string;
   content: string;
-  authorName?: string;
 }) {
   return runAuthorizedAction("work_order.note", () =>
     serverAddWorkOrderNote(input),

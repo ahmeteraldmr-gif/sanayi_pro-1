@@ -9,11 +9,26 @@ import { useOperations } from "./operations-store";
 import { Filter, ModuleHeading, Tabs } from "./module-ui";
 import { useLocalRepository } from "@/lib/local-repository";
 import {
-  calculateRemainingDays,
   INITIAL_BUSINESSES,
+  resolveTenantSubscription,
   type PlatformBusiness,
 } from "@/lib/super-admin-data";
+import { DEFAULT_BRANCH_TIMEZONE, getTodayDateStrInZone } from "@/lib/timezone";
 import { CRAFTSMAN_BRANCHES } from "@/lib/branch-profiles";
+
+const subscriptionDateFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: DEFAULT_BRANCH_TIMEZONE,
+  day: "2-digit",
+  month: "long",
+  year: "numeric",
+});
+
+function formatSubscriptionDate(isoDate?: string): string {
+  if (!isoDate) return "Belirtilmedi";
+  const parsed = new Date(`${isoDate.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return subscriptionDateFormatter.format(parsed);
+}
 
 const groups:Record<string,{key:string;label:string;options?:string[];type?:string}[]>={
  "İşletme":[
@@ -41,8 +56,12 @@ export function SettingsPage(){
     "super-admin:businesses",
     INITIAL_BUSINESSES,
   );
-  const currentBiz = businesses[0];
-  const remainingDays = currentBiz ? calculateRemainingDays(currentBiz.endDate) : 30;
+  const subscription = resolveTenantSubscription({
+    activeTenantInfo: demo.activeTenantInfo,
+    localBusinesses: businesses,
+    serverBackendReady: demo.serverBackendReady,
+    referenceDateStr: getTodayDateStrInZone(DEFAULT_BRANCH_TIMEZONE),
+  });
 
   if (demo.currentUser.isTechnician) {
     return (
@@ -64,71 +83,158 @@ export function SettingsPage(){
       <Tabs items={Object.keys(groups)} value={tab} onChange={setTab}/>
       <section className="app-panel module-section">
         {tab === "Abonelik" ? (
-          <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 20 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e2e8f0", paddingBottom: 16 }}>
-              <div>
-                <p className="app-overline">SANAYİPRO LİSANS DURUMU</p>
-                <h2 style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
-                  {currentBiz?.packageName || "Pro Paket"}
-                </h2>
-                <p style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
-                  İşletmeniz için aktif lisans süresi ve yetkili özellikler.
+          subscription.status === "NONE" ? (
+            <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e2e8f0", paddingBottom: 16 }}>
+                <div>
+                  <p className="app-overline">SANAYİPRO LİSANS DURUMU</p>
+                  <h2 style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
+                    Aktif abonelik bulunamadı
+                  </h2>
+                  <p style={{ fontSize: 13, color: "#64748b", marginTop: 4 }}>
+                    {subscription.organizationName
+                      ? `${subscription.organizationName} için tanımlanmış aktif bir abonelik veya lisans süresi bulunmuyor.`
+                      : "Bu işletme için tanımlanmış aktif bir abonelik veya lisans süresi bulunmuyor."}
+                  </p>
+                </div>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 800,
+                    padding: "4px 12px",
+                    borderRadius: 9999,
+                    background: "#f1f5f9",
+                    color: "#475569",
+                    border: "1px solid #cbd5e1",
+                  }}
+                >
+                  Abonelik Yok
+                </span>
+              </div>
+
+              {(subscription.organizationName || subscription.ownerName) && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14 }}>
+                  {subscription.organizationName && (
+                    <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>İŞLETME</span>
+                      <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>{subscription.organizationName}</strong>
+                    </div>
+                  )}
+                  {subscription.ownerName && (
+                    <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>LİSANS / HESAP SAHİBİ</span>
+                      <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>{subscription.ownerName}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
+                <p style={{ fontSize: 12.5, color: "#64748b" }}>
+                  İşletmenize lisans tanımlamak veya paket açmak için platform yöneticisi ile görüşebilirsiniz.
                 </p>
-              </div>
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 800,
-                  padding: "4px 12px",
-                  borderRadius: 9999,
-                  background: remainingDays <= 7 ? "#fef3c7" : "#dcfce7",
-                  color: remainingDays <= 7 ? "#b45309" : "#15803d",
-                  border: "1px solid",
-                  borderColor: remainingDays <= 7 ? "#fde68a" : "#bbf7d0",
-                }}
-              >
-                {remainingDays <= 0 ? "Süresi Doldu" : `${remainingDays} Gün Kaldı`}
-              </span>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14 }}>
-              <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
-                <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>BAŞLANGIÇ TARİHİ</span>
-                <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>{currentBiz?.startDate || "01 Ekim 2026"}</strong>
-              </div>
-
-              <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
-                <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>BİTİŞ TARİHİ</span>
-                <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>{currentBiz?.endDate || "01 Kasım 2026"}</strong>
-              </div>
-
-              <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
-                <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>LİSANS SAHİBİ</span>
-                <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>{currentBiz?.ownerName || "Ahmet Yılmaz"}</strong>
+                <Button asChild style={{ background: "#7c3aed", color: "#fff", fontWeight: 700 }}>
+                  <a href="https://wa.me/905324112233" target="_blank" rel="noopener noreferrer">
+                    Destek / Paket Talebi
+                  </a>
+                </Button>
               </div>
             </div>
+          ) : (
+            (() => {
+              const isExpired = subscription.status === "EXPIRED";
+              const isSuspended = subscription.status === "SUSPENDED";
+              const isExpiringSoon = subscription.status === "EXPIRING_SOON";
+              const badgeLabel = isSuspended
+                ? "Askıya Alındı"
+                : isExpired
+                  ? "Süresi Doldu"
+                  : `${subscription.remainingDays ?? 0} Gün Kaldı`;
+              const badgeBg = isExpired || isSuspended ? "#fee2e2" : isExpiringSoon ? "#fef3c7" : "#dcfce7";
+              const badgeColor = isExpired || isSuspended ? "#b91c1c" : isExpiringSoon ? "#b45309" : "#15803d";
+              const badgeBorder = isExpired || isSuspended ? "#fecaca" : isExpiringSoon ? "#fde68a" : "#bbf7d0";
+              return (
+                <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 20 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #e2e8f0", paddingBottom: 16 }}>
+                    <div>
+                      <p className="app-overline">SANAYİPRO LİSANS DURUMU</p>
+                      <h2 style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
+                        {subscription.packageName}
+                      </h2>
+                      <p style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
+                        {isSuspended
+                          ? "Bu işletmenin lisansı şu anda askıya alınmış durumda."
+                          : isExpired
+                            ? `${formatSubscriptionDate(subscription.endDate)} tarihinde lisans süreniz sona erdi.`
+                            : "İşletmeniz için aktif lisans süresi ve yetkili özellikler."}
+                      </p>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 800,
+                        padding: "4px 12px",
+                        borderRadius: 9999,
+                        background: badgeBg,
+                        color: badgeColor,
+                        border: "1px solid",
+                        borderColor: badgeBorder,
+                      }}
+                    >
+                      {badgeLabel}
+                    </span>
+                  </div>
 
-            <div style={{ background: "#faf5ff", border: "1px solid #e9d5ff", borderRadius: 8, padding: 16, color: "#581c87" }}>
-              <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Dahil Olan Özellikler (Pro Paket)</strong>
-              <ul style={{ fontSize: 12.5, lineHeight: 1.8, paddingLeft: 18, listStyleType: "disc" }}>
-                <li>Sınırsız Şube & Personel Yönetimi</li>
-                <li>Kamera ile Hızlı Araç Plaka Okuma (OCR)</li>
-                <li>Gelişmiş Finans, Bakiye & Tahsilat Modülleri</li>
-                <li>7/24 Kesintisiz Bulut Yedekleme & Güvenlik</li>
-              </ul>
-            </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14 }}>
+                    <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>BAŞLANGIÇ TARİHİ</span>
+                      <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>
+                        {formatSubscriptionDate(subscription.startDate)}
+                      </strong>
+                    </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
-              <p style={{ fontSize: 12.5, color: "#64748b" }}>
-                Paket sürenizi uzatmak veya plan değişikliği yapmak için platform yöneticisi ile görüşebilirsiniz.
-              </p>
-              <Button asChild style={{ background: "#7c3aed", color: "#fff", fontWeight: 700 }}>
-                <a href="https://wa.me/905324112233" target="_blank" rel="noopener noreferrer">
-                  Destek / Yenileme İletişimi
-                </a>
-              </Button>
-            </div>
-          </div>
+                    <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>BİTİŞ TARİHİ</span>
+                      <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>
+                        {formatSubscriptionDate(subscription.endDate)}
+                      </strong>
+                    </div>
+
+                    <div style={{ background: "#f8fafc", padding: 14, borderRadius: 8, border: "1px solid #e2e8f0" }}>
+                      <span style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "block" }}>LİSANS SAHİBİ</span>
+                      <strong style={{ fontSize: 14, color: "#0f172a", display: "block", marginTop: 4 }}>
+                        {subscription.ownerName || "Belirtilmedi"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {subscription.features.length > 0 && (
+                    <div style={{ background: "#faf5ff", border: "1px solid #e9d5ff", borderRadius: 8, padding: 16, color: "#581c87" }}>
+                      <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>
+                        Dahil Olan Özellikler ({subscription.packageName})
+                      </strong>
+                      <ul style={{ fontSize: 12.5, lineHeight: 1.8, paddingLeft: 18, listStyleType: "disc" }}>
+                        {subscription.features.map((feat) => (
+                          <li key={feat}>{feat}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
+                    <p style={{ fontSize: 12.5, color: "#64748b" }}>
+                      Paket sürenizi uzatmak veya plan değişikliği yapmak için platform yöneticisi ile görüşebilirsiniz.
+                    </p>
+                    <Button asChild style={{ background: "#7c3aed", color: "#fff", fontWeight: 700 }}>
+                      <a href="https://wa.me/905324112233" target="_blank" rel="noopener noreferrer">
+                        Destek / Yenileme İletişimi
+                      </a>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()
+          )
         ) : (
           <form
             key={`${tab}-${data.settings.trade ?? ""}-${data.settings.business ?? ""}`}

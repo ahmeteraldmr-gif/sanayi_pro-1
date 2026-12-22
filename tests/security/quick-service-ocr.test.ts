@@ -11,6 +11,7 @@ import {
   type WorkOrder,
 } from "../../src/lib/demo-data";
 import { canAccessModuleWithRole, isTechnicianRole } from "../../src/server/role-check";
+import { resolveTenantSubscription, type PlatformBusiness } from "../../src/lib/super-admin-data";
 
 test("Turkish plate OCR post-processor extracts valid plate from noisy TR text", () => {
   const res1 = extractBestTurkishPlate("TR\n34 KRL 89\nSANAYIPRO", 91);
@@ -195,4 +196,84 @@ test("Technician role detection & restricted module authorization", () => {
     }),
     false,
   );
+});
+
+test("Subscription resolver uses real tenant license (active, expired, none) and rejects foreign Ahmet Yilmaz fallback", () => {
+  const otherOrgRecord: PlatformBusiness = {
+    id: "biz-other",
+    organizationId: "00000000-0000-4000-8000-000000000099",
+    name: "Başka İşletme",
+    ownerName: "Ahmet Yılmaz",
+    phone: "",
+    email: "",
+    address: "",
+    city: "",
+    district: "",
+    packageId: "pkg-pro",
+    packageName: "Pro Paket",
+    startDate: "2026-10-01",
+    endDate: "2026-11-01",
+    isSuspended: false,
+    loginEmail: "",
+    createdAt: "2026-10-01",
+    paymentPending: false,
+  };
+
+  // 1. Account WITHOUT subscription record (even if selected_plan & other local record exist)
+  const noneSub = resolveTenantSubscription({
+    activeTenantInfo: {
+      organizationId: "00000000-0000-4000-8000-000000000111",
+      organizationName: "Yeni Test Servisi",
+      displayName: "QA Ekran Testi",
+      createdAt: "2026-12-22T09:00:00.000Z",
+      plan: "profesyonel",
+    },
+    localBusinesses: [otherOrgRecord],
+    serverBackendReady: false,
+    referenceDateStr: "2026-12-22",
+  });
+  assert.equal(noneSub.status, "NONE");
+  assert.equal(noneSub.packageName, undefined);
+  assert.equal(noneSub.endDate, undefined);
+  assert.equal(noneSub.remainingDays, undefined);
+  assert.equal(noneSub.ownerName, "QA Ekran Testi");
+
+  // 2. Active account (end date 45 days in future)
+  const activeSub = resolveTenantSubscription({
+    activeTenantInfo: {
+      organizationId: "00000000-0000-4000-8000-000000000222",
+      organizationName: "Aktif Oto Servis",
+      displayName: "Mehmet Demir",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      plan: "profesyonel",
+      subscriptionStartDate: "2026-12-01",
+      subscriptionEndDate: "2027-02-05",
+    },
+    serverBackendReady: true,
+    referenceDateStr: "2026-12-22",
+  });
+  assert.equal(activeSub.status, "ACTIVE");
+  assert.equal(activeSub.remainingDays, 45);
+  assert.equal(activeSub.packageName, "Pro Paket");
+  assert.equal(activeSub.ownerName, "Mehmet Demir");
+  assert.equal(activeSub.startDate, "2026-12-01");
+  assert.equal(activeSub.endDate, "2027-02-05");
+
+  // 3. Expired account (end date 2026-11-01 when today is 2026-12-22 -> must be EXPIRED, NOT 30 days)
+  const expiredSub = resolveTenantSubscription({
+    activeTenantInfo: {
+      organizationId: "00000000-0000-4000-8000-000000000333",
+      organizationName: "Süresi Dolan Servis",
+      displayName: "Ayşe Kaya",
+      plan: "baslangic",
+      subscriptionStartDate: "2026-10-01",
+      subscriptionEndDate: "2026-11-01",
+    },
+    serverBackendReady: true,
+    referenceDateStr: "2026-12-22",
+  });
+  assert.equal(expiredSub.status, "EXPIRED");
+  assert.ok((expiredSub.remainingDays ?? 0) < 0);
+  assert.equal(expiredSub.ownerName, "Ayşe Kaya");
+  assert.equal(expiredSub.packageName, "Başlangıç Paketi");
 });
