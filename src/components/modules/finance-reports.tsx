@@ -13,6 +13,7 @@ import {
   isActive,
   money,
   statuses,
+  summarizeOrderProfit,
   workOrderRef,
 } from "@/lib/demo-data";
 import { QuickActions } from "@/components/app-shell/quick-actions";
@@ -611,47 +612,125 @@ export function ReportsPage() {
             ))}
         </Rows>
       ) : tab === "İş Emri Kazancı" ? (
-        <>
-          <p className="app-tab-footnote module-profit-banner">
-            Tahmini Brüt Kazanç = iş emri toplamı − tüketilen parça maliyeti − ek
-            maliyeti. İşletme giderleri ve vergiler hariçtir.
-          </p>
-          <Rows
-            headers={[
-              "Plaka",
-              "Hizmet toplamı",
-              "Parça / Ek maliyet",
-              "Tahmini Brüt Kazanç",
-            ]}
-          >
-            {orders.map((o) => {
-              const cost =
-                o.parts
-                  .filter((p) => p.state === "CONSUMED")
-                  .reduce((n, p) => n + p.quantity * p.historicCost, 0) +
-                o.additionalCosts;
-              return (
-                <Row
-                  key={o.id}
-                  href={`/app/work-orders/${o.id}`}
-                  cells={[
-                    { label: "Plaka", value: demo.vehicleFor(o).plate },
-                    { label: "Hizmet toplamı", value: money(o.total) },
-                    { label: "Parça / Ek maliyet", value: money(cost) },
-                    {
-                      label: "Tahmini Brüt Kazanç",
-                      value: (
-                        <strong className="module-price is-positive">
-                          {money(o.total - cost)}
-                        </strong>
-                      ),
-                    },
-                  ]}
-                />
-              );
-            })}
-          </Rows>
-        </>
+        (() => {
+          const profitRows = orders
+            .map((o) => ({ order: o, summary: summarizeOrderProfit(o) }))
+            .filter((item) => item.summary.included);
+          const totals = profitRows.reduce(
+            (acc, { summary }) => ({
+              confirmedTotal: acc.confirmedTotal + summary.confirmedTotal,
+              pendingTotal: acc.pendingTotal + summary.pendingTotal,
+              confirmedGross: acc.confirmedGross + summary.confirmedGross,
+            }),
+            { confirmedTotal: 0, pendingTotal: 0, confirmedGross: 0 },
+          );
+          return (
+            <>
+              <Summary
+                items={[
+                  {
+                    label: "Kesinleşen Brüt Kazanç",
+                    value: money(totals.confirmedGross),
+                    hint: "Yalnızca müşteri onaylı hizmet toplamı − maliyet",
+                    tone: "success",
+                  },
+                  {
+                    label: "Onay Bekleyen Hizmet",
+                    value: money(totals.pendingTotal),
+                    hint: "Taslak / onaysız işler kesinleşen kazanca katılmaz",
+                    tone: totals.pendingTotal > 0 ? "warning" : "default",
+                  },
+                  {
+                    label: "Onaylı Hizmet Toplamı",
+                    value: money(totals.confirmedTotal),
+                    hint: "Finans tahsilat/bakiye ile uyumlu kesinleşen tutar",
+                    tone: "primary",
+                  },
+                ]}
+              />
+              <p className="app-tab-footnote module-profit-banner">
+                Kesinleşen Brüt Kazanç = onaylı hizmet toplamı − tüketilen parça
+                maliyeti − ek maliyet. Müşteri onayı olmayan işler “Onay bekliyor”
+                olarak ayrılır; iptal edilen işler rapora dahil edilmez.
+              </p>
+              <Rows
+                headers={[
+                  "Plaka / İş emri",
+                  "Onay durumu",
+                  "Kesinleşen hizmet",
+                  "Parça / Ek maliyet",
+                  "Kesinleşen brüt kazanç",
+                ]}
+                empty={!profitRows.length}
+              >
+                {profitRows.map(({ order: o, summary: p }) => {
+                  const chipTone =
+                    p.approvalState === "APPROVED"
+                      ? "is-success"
+                      : p.approvalState === "REJECTED"
+                        ? "is-info"
+                        : "is-warning";
+                  return (
+                    <Row
+                      key={o.id}
+                      href={`/app/work-orders/${o.id}`}
+                      cells={[
+                        {
+                          label: "Plaka / İş emri",
+                          value: (
+                            <>
+                              <strong>{demo.vehicleFor(o).plate}</strong>
+                              <small>{workOrderRef(o)}</small>
+                            </>
+                          ),
+                        },
+                        {
+                          label: "Onay durumu",
+                          value: (
+                            <span className={`module-chip ${chipTone}`}>
+                              {p.approvalLabel}
+                            </span>
+                          ),
+                        },
+                        {
+                          label: "Kesinleşen hizmet",
+                          value: (
+                            <>
+                              <strong>{money(p.confirmedTotal)}</strong>
+                              {p.pendingTotal > 0 && (
+                                <small>
+                                  Onay bekliyor: +{money(p.pendingTotal)}
+                                </small>
+                              )}
+                            </>
+                          ),
+                        },
+                        { label: "Parça / Ek maliyet", value: money(p.cost) },
+                        {
+                          label: "Kesinleşen brüt kazanç",
+                          value: (
+                            <>
+                              <strong
+                                className={`module-price ${p.confirmedGross > 0 ? "is-positive" : p.confirmedGross < 0 ? "is-warning" : ""}`}
+                              >
+                                {money(p.confirmedGross)}
+                              </strong>
+                              {p.pendingTotal > 0 && (
+                                <small>
+                                  Onaylanırsa: {money(p.projectedGross)}
+                                </small>
+                              )}
+                            </>
+                          ),
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </Rows>
+            </>
+          );
+        })()
       ) : tab === "Parça Kullanımı" ? (
         <Rows
           headers={["Parça", "Plaka", "Miktar", "Durum"]}

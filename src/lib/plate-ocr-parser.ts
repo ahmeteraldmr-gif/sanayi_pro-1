@@ -1,5 +1,9 @@
 import { formatPlate } from "./demo-data";
-import { normalizeScannedPlate, type PlateOCRResult } from "./plate-recognition";
+import {
+  normalizeScannedPlate,
+  PROVINCE_DIGIT_CORRECTIONS,
+  type PlateOCRResult,
+} from "./plate-recognition";
 
 export type ParsedOcrPlateMatch = {
   bestResult: PlateOCRResult;
@@ -10,27 +14,15 @@ export type ParsedOcrPlateMatch = {
 const VALID_PROVINCE_MIN = 1;
 const VALID_PROVINCE_MAX = 81;
 
-const POS_DIGIT_MAP: Record<string, string> = {
-  O: "0",
+const POS_TAIL_DIGIT_MAP: Record<string, string> = {
+  ...PROVINCE_DIGIT_CORRECTIONS,
   Q: "0",
-  D: "0",
-  I: "1",
-  L: "1",
-  T: "1",
-  Z: "2",
-  E: "3",
-  A: "4",
-  S: "5",
-  G: "6",
-  B: "8",
 };
 
 const POS_LETTER_MAP: Record<string, string> = {
   "0": "O",
   "1": "I",
   "2": "Z",
-  "3": "E",
-  "4": "A",
   "5": "S",
   "6": "G",
   "8": "B",
@@ -59,13 +51,17 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
     const [p1, p2, p3] = tokensWithoutTr;
     if (p1.length === 2 && p2.length >= 1 && p2.length <= 3 && p3.length >= 2 && p3.length <= 5) {
       let edits = 0;
+      let provinceEdits = 0;
       let valid = true;
       const d1 = p1
         .split("")
         .map((c) => {
-          const m = /\d/.test(c) ? c : POS_DIGIT_MAP[c];
+          const m = /\d/.test(c) ? c : PROVINCE_DIGIT_CORRECTIONS[c];
           if (!m || !/\d/.test(m)) valid = false;
-          if (m !== c) edits++;
+          if (m !== c) {
+            edits++;
+            provinceEdits++;
+          }
           return m ?? c;
         })
         .join("");
@@ -81,19 +77,23 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
       const d3 = p3
         .split("")
         .map((c) => {
-          const m = /\d/.test(c) ? c : POS_DIGIT_MAP[c];
+          const m = /\d/.test(c) ? c : POS_TAIL_DIGIT_MAP[c];
           if (!m || !/\d/.test(m)) valid = false;
           if (m !== c) edits++;
           return m ?? c;
         })
         .join("");
       const combined = `${d1}${d2}${d3}`;
-      const formatted = valid && hasValidProvinceCode(combined) ? formatPlate(combined) : null;
+      // Never fabricate a province code when both province chars were letters
+      const formatted =
+        valid && provinceEdits <= 1 && edits <= 2 && hasValidProvinceCode(combined)
+          ? formatPlate(combined)
+          : null;
       if (formatted) {
         return {
           rawText: rawChunk,
           cleanedPlate: formatted,
-          confidence: Math.max(0.7, 0.96 - edits * 0.06),
+          confidence: edits === 0 ? 0.96 : Math.max(0.58, 0.84 - edits * 0.1),
           isAmbiguous: edits > 0,
         };
       }
@@ -101,7 +101,7 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
   }
 
   let compact = rawChunk.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (compact.startsWith("TR") && compact.length > 7) {
+  if (/^(?:TR|1R|IR|LR)\d{2}/.test(compact) && compact.length >= 7) {
     compact = compact.slice(2);
   }
   if (compact.length < 6 || compact.length > 9) return null;
@@ -114,13 +114,25 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
     if (tailLen < 2 || tailLen > 5) continue;
 
     let edits = 0;
+    let provinceEdits = 0;
     const out: string[] = [];
     let valid = true;
 
     for (let i = 0; i < compact.length; i++) {
       const ch = compact[i];
-      if (i < 2 || i >= 2 + letterLen) {
-        const mapped = /\d/.test(ch) ? ch : POS_DIGIT_MAP[ch];
+      if (i < 2) {
+        const mapped = /\d/.test(ch) ? ch : PROVINCE_DIGIT_CORRECTIONS[ch];
+        if (!mapped || !/\d/.test(mapped)) {
+          valid = false;
+          break;
+        }
+        if (mapped !== ch) {
+          edits++;
+          provinceEdits++;
+        }
+        out.push(mapped);
+      } else if (i >= 2 + letterLen) {
+        const mapped = /\d/.test(ch) ? ch : POS_TAIL_DIGIT_MAP[ch];
         if (!mapped || !/\d/.test(mapped)) {
           valid = false;
           break;
@@ -138,7 +150,7 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
       }
     }
 
-    if (!valid) continue;
+    if (!valid || provinceEdits > 1 || edits > 2) continue;
     const candidate = out.join("");
     if (!hasValidProvinceCode(candidate)) continue;
     const formatted = formatPlate(candidate);
@@ -154,7 +166,7 @@ function tryPositionalTurkishPlate(rawChunk: string): PlateOCRResult | null {
   return {
     rawText: rawChunk,
     cleanedPlate: bestPlate,
-    confidence: Math.max(0.65, 0.94 - bestEdits * 0.08),
+    confidence: bestEdits === 0 ? 0.94 : Math.max(0.55, 0.82 - bestEdits * 0.1),
     isAmbiguous: bestEdits > 0,
   };
 }
@@ -163,14 +175,18 @@ function stripBlueBandArtifacts(chunk: string): string[] {
   const upper = chunk.toUpperCase().replace(/[^A-Z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
   if (!upper) return [];
   const variants = new Set<string>([upper]);
-  const withoutTr = upper
+  const withoutTrWord = upper
     .replace(/^(?:TR|1R|IR|LR|I\s*R)\b[\s-]*/i, "")
     .trim();
-  if (withoutTr) variants.add(withoutTr);
+  if (withoutTrWord) variants.add(withoutTrWord);
+  const withoutGluedTr = upper
+    .replace(/^(?:TR|1R|IR|LR)\s*(?=\d{2})/i, "")
+    .trim();
+  if (withoutGluedTr) variants.add(withoutGluedTr);
   const compact = upper.replace(/[\s-]+/g, "");
   if (compact.length >= 6) {
     variants.add(compact);
-    if (/^(?:TR|1R|IR)/i.test(compact) && compact.length >= 8) {
+    if (/^(?:TR|1R|IR|LR)/i.test(compact) && compact.length >= 8) {
       variants.add(compact.slice(2));
     }
   }
@@ -192,7 +208,13 @@ function collectCandidateStrings(rawText: string): string[] {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  for (const line of lines) {
+  // Include adjacent line combinations so province + rest split across lines (e.g. "31\nQAT 2298") stay whole
+  const windows = [...lines];
+  for (let i = 0; i < lines.length - 1; i++) {
+    windows.push(`${lines[i]} ${lines[i + 1]}`);
+  }
+
+  for (const line of windows) {
     add(line);
     const tokens = line
       .toUpperCase()
@@ -208,7 +230,7 @@ function collectCandidateStrings(rawText: string): string[] {
 
     const plateLike = line
       .toUpperCase()
-      .matchAll(/([0-9OILZESGB]{2}\s*[A-Z0-9]{1,4}\s*[0-9OILZESGB]{2,5})/g);
+      .matchAll(/(\d[\dOILZSB]\s*[A-Z0-9]{1,4}\s*\d{2,5}|[\dOILZSB]\d\s*[A-Z0-9]{1,4}\s*\d{2,5})/g);
     for (const match of plateLike) {
       if (match[1]) add(match[1]);
     }
@@ -227,9 +249,13 @@ function scorePlateCandidate(result: PlateOCRResult, rawChunk: string): number {
   } else {
     score -= 30;
   }
-  if (!result.isAmbiguous) score += 15;
+  if (!result.isAmbiguous) score += 25;
+  const rawTokens = rawChunk.trim().split(/\s+/).filter(Boolean);
+  if (rawTokens.length === 3 && rawTokens[0].length === 2) {
+    score += 8;
+  }
   score += Math.round(result.confidence * 20);
-  if (compact.length >= 7 && compact.length <= 8) score += 10;
+  if (compact.length >= 7 && compact.length <= 9) score += 10;
   if (rawChunk.replace(/\s+/g, "").startsWith("TR")) score += 2;
   return score;
 }
@@ -276,13 +302,13 @@ export function extractBestTurkishPlate(
       bestScore = score;
       const adjustedConfidence =
         typeof ocrConfidence === "number" && ocrConfidence > 0
-          ? Math.min(0.99, Math.max(0.4, (parsed.confidence + ocrConfidence / 100) / 2))
+          ? Math.min(0.99, Math.max(0.35, (parsed.confidence + ocrConfidence / 100) / 2))
           : parsed.confidence;
       bestResult = {
         ...parsed,
         rawText: rawOcrText.trim(),
         cleanedPlate: formatted,
-        confidence: adjustedConfidence,
+        confidence: parsed.isAmbiguous ? Math.min(adjustedConfidence, 0.72) : adjustedConfidence,
       };
     }
   }
@@ -296,12 +322,14 @@ export function extractBestTurkishPlate(
   }
 
   const fallback = normalizeScannedPlate(rawOcrText);
+  const validFallback = Boolean(formatPlate(fallback.cleanedPlate));
   return {
     bestResult: {
       ...fallback,
       rawText: rawOcrText.trim(),
+      isAmbiguous: fallback.isAmbiguous || !validFallback,
     },
-    isValidTurkishPlate: Boolean(formatPlate(fallback.cleanedPlate)),
+    isValidTurkishPlate: validFallback,
     candidates: [],
   };
 }

@@ -1061,6 +1061,106 @@ export function collectibleOpenBalance(order: WorkOrder): number {
   );
 }
 
+export type OrderProfitSummary = {
+  included: boolean;
+  approvalState: "APPROVED" | "PARTIAL" | "PENDING" | "REJECTED" | "CANCELLED";
+  approvalLabel: string;
+  confirmedTotal: number;
+  pendingTotal: number;
+  cost: number;
+  confirmedGross: number;
+  projectedGross: number;
+};
+
+export function summarizeOrderProfit(order: WorkOrder): OrderProfitSummary {
+  if (order.status === "CANCELLED") {
+    return {
+      included: false,
+      approvalState: "CANCELLED",
+      approvalLabel: "İptal",
+      confirmedTotal: 0,
+      pendingTotal: 0,
+      cost: 0,
+      confirmedGross: 0,
+      projectedGross: 0,
+    };
+  }
+
+  const cost =
+    Math.round(
+      (order.parts
+        .filter((p) => p.state === "CONSUMED")
+        .reduce((n, p) => n + p.quantity * p.historicCost, 0) +
+        order.additionalCosts) *
+        100,
+    ) / 100;
+  const confirmedTotal = collectibleOrderTotal(order);
+  const rawPendingTotal = pendingApprovalAmount(order);
+  const qStatus = effectiveQuoteStatus(order);
+  const confirmedGross = Math.round((confirmedTotal - cost) * 100) / 100;
+
+  if (qStatus === "REJECTED") {
+    return {
+      included: true,
+      approvalState: "REJECTED",
+      approvalLabel: "Reddedildi",
+      confirmedTotal: 0,
+      pendingTotal: 0,
+      cost,
+      confirmedGross,
+      projectedGross: confirmedGross,
+    };
+  }
+
+  if (confirmedTotal > 0 && rawPendingTotal > 0) {
+    return {
+      included: true,
+      approvalState: "PARTIAL",
+      approvalLabel: "Kısmi onay",
+      confirmedTotal,
+      pendingTotal: rawPendingTotal,
+      cost,
+      confirmedGross,
+      projectedGross:
+        Math.round((confirmedTotal + rawPendingTotal - cost) * 100) / 100,
+    };
+  }
+
+  if (
+    confirmedTotal === 0 &&
+    (rawPendingTotal > 0 ||
+      qStatus === "DRAFT" ||
+      qStatus === "PENDING_APPROVAL" ||
+      order.approval !== "APPROVED")
+  ) {
+    const pendingTotal =
+      rawPendingTotal > 0
+        ? rawPendingTotal
+        : Math.max(0, Math.round(order.total * 100) / 100);
+    return {
+      included: true,
+      approvalState: "PENDING",
+      approvalLabel: "Onay bekliyor",
+      confirmedTotal: 0,
+      pendingTotal,
+      cost,
+      confirmedGross,
+      projectedGross: Math.round((pendingTotal - cost) * 100) / 100,
+    };
+  }
+
+  return {
+    included: true,
+    approvalState: "APPROVED",
+    approvalLabel: "Onaylı",
+    confirmedTotal,
+    pendingTotal: 0,
+    cost,
+    confirmedGross,
+    projectedGross: confirmedGross,
+  };
+}
+
 export function pendingApprovalAmount(order: WorkOrder): number {
   if (order.status === "CANCELLED") return 0;
   const qStatus = effectiveQuoteStatus(order);

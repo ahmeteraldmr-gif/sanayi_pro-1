@@ -10,42 +10,48 @@ export type PlateOCRResult = {
 };
 
 /**
- * Character disambiguation map based on expected position in Turkish license plates.
- * Structure: 2 digits (province) + 1-4 letters + 2-4 digits.
+ * Conservative digit confusions for OCR disambiguation.
+ * Province digits ([0..1]) disallow aggressive letter-to-digit rewrites like Q->0,
+ * A->4, or T->1 so unreadable prefixes (e.g. "QAT 2298") never get fabricated into "04 T 2298".
  */
-const DIGIT_CORRECTIONS: Record<string, string> = {
+export const PROVINCE_DIGIT_CORRECTIONS: Record<string, string> = {
   O: "0",
-  Q: "0",
   D: "0",
   I: "1",
   L: "1",
-  T: "1",
   Z: "2",
-  E: "3",
-  A: "4",
   S: "5",
-  G: "6",
   B: "8",
+};
+
+const TAIL_DIGIT_CORRECTIONS: Record<string, string> = {
+  ...PROVINCE_DIGIT_CORRECTIONS,
+  Q: "0",
 };
 
 const LETTER_CORRECTIONS: Record<string, string> = {
   "0": "O",
   "1": "I",
   "2": "Z",
-  "3": "E",
-  "4": "A",
   "5": "S",
   "6": "G",
   "8": "B",
 };
 
+function formatReadableRawPreview(rawInput: string): string {
+  return rawInput
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s-]/g, " ")
+    .replace(/^(?:TR|1R|IR|LR)\b[\s-]*/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 14);
+}
+
 /**
  * Clean OCR output to adhere to Turkish license plate format.
- * Examples:
- * "31abc123" -> "31 ABC 123"
- * "TR 31 ABC 123" -> "31 ABC 123"
- * "31-ABC-123" -> "31 ABC 123"
- * "310BC123" (where 0 is actually letter O) -> "31 OBC 123"
+ * Only converts unambiguous/near-identical characters and refuses to fabricate
+ * an unrelated valid plate when province digits are missing or unreadable.
  */
 export function normalizeScannedPlate(rawInput: string): PlateOCRResult {
   if (!rawInput) {
@@ -60,15 +66,13 @@ export function normalizeScannedPlate(rawInput: string): PlateOCRResult {
   // 1. Remove non-alphanumeric characters, strip leading "TR" flag if present
   let clean = rawInput
     .toUpperCase()
-    .replace(/^TR\b/, "")
+    .replace(/^(?:TR|1R|IR|LR)\b[\s-]*/i, "")
     .replace(/[^A-Z0-9]/g, "");
 
-  // If first 2 chars were "TR", strip it
-  if (clean.startsWith("TR") && clean.length > 5) {
+  if (/^(?:TR|1R|IR|LR)\d{2}/.test(clean) && clean.length >= 7) {
     clean = clean.slice(2);
   }
 
-  // Match Turkish plate regex: 2 digits + 1-4 letters + 2-4 digits
   // Try direct standard plate match first
   const directFormatted = formatPlate(clean);
   if (directFormatted) {
@@ -80,57 +84,62 @@ export function normalizeScannedPlate(rawInput: string): PlateOCRResult {
     };
   }
 
-  // 2. Try positional disambiguation
-  // A Turkish plate is roughly 7-9 characters long
+  // 2. Conservative positional disambiguation (roughly 6-9 characters long)
   const candidate = clean;
-  let isAmbiguous = false;
-
   if (candidate.length >= 6 && candidate.length <= 9) {
     const chars = candidate.split("");
+    let provinceEdits = 0;
+    let totalEdits = 0;
 
-    // First 2 characters must be digits (01 - 81)
+    // First 2 characters must be province digits (01 - 81).
+    // Never rewrite both province characters from letters (at least 1 real digit required),
+    // and never coerce non-lookalike letters like Q/A/T into digits.
+    let provinceValid = true;
     for (let i = 0; i < 2; i++) {
-      if (DIGIT_CORRECTIONS[chars[i]]) {
-        isAmbiguous = true;
-        chars[i] = DIGIT_CORRECTIONS[chars[i]];
+      if (/\d/.test(chars[i])) continue;
+      const mapped = PROVINCE_DIGIT_CORRECTIONS[chars[i]];
+      if (!mapped) {
+        provinceValid = false;
+        break;
       }
+      provinceEdits++;
+      totalEdits++;
+      chars[i] = mapped;
     }
 
-    // Last 2 to 4 characters must be digits
-    // Middle 1 to 4 characters must be letters
-    // Determine boundary: find last non-digit or count from end
-    const lastNonDigitIdx = chars.map((c, idx) => ({ c, idx }))
-      .filter(({ c }) => !/\d/.test(c) || LETTER_CORRECTIONS[c])
-      .map(({ idx }) => idx)
-      .pop();
+    if (provinceValid && provinceEdits <= 1) {
+      const lastNonDigitIdx = chars
+        .map((c, idx) => ({ c, idx }))
+        .filter(({ idx, c }) => idx >= 2 && (!/\d/.test(c) || Boolean(LETTER_CORRECTIONS[c])))
+        .map(({ idx }) => idx)
+        .pop();
 
-    if (lastNonDigitIdx !== undefined && lastNonDigitIdx >= 2) {
-      // Middle characters (between 2 and lastNonDigitIdx inclusive) should be letters
-      for (let i = 2; i <= lastNonDigitIdx; i++) {
-        if (LETTER_CORRECTIONS[chars[i]]) {
-          isAmbiguous = true;
-          chars[i] = LETTER_CORRECTIONS[chars[i]];
+      if (lastNonDigitIdx !== undefined && lastNonDigitIdx >= 2) {
+        for (let i = 2; i <= lastNonDigitIdx; i++) {
+          if (LETTER_CORRECTIONS[chars[i]]) {
+            totalEdits++;
+            chars[i] = LETTER_CORRECTIONS[chars[i]];
+          }
+        }
+        for (let i = lastNonDigitIdx + 1; i < chars.length; i++) {
+          if (TAIL_DIGIT_CORRECTIONS[chars[i]]) {
+            totalEdits++;
+            chars[i] = TAIL_DIGIT_CORRECTIONS[chars[i]];
+          }
         }
       }
-      // Remaining characters to the end should be digits
-      for (let i = lastNonDigitIdx + 1; i < chars.length; i++) {
-        if (DIGIT_CORRECTIONS[chars[i]]) {
-          isAmbiguous = true;
-          chars[i] = DIGIT_CORRECTIONS[chars[i]];
-        }
-      }
-    }
 
-    const correctedStr = chars.join("");
-    const formatted = formatPlate(correctedStr);
-    if (formatted) {
-      return {
-        rawText: rawInput,
-        cleanedPlate: formatted,
-        confidence: isAmbiguous ? 0.8 : 0.92,
-        isAmbiguous,
-        possibleCorrections: isAmbiguous ? [formatted] : undefined,
-      };
+      const correctedStr = chars.join("");
+      const formatted = formatPlate(correctedStr);
+      if (formatted) {
+        return {
+          rawText: rawInput,
+          cleanedPlate: formatted,
+          confidence: Math.max(0.55, 0.9 - totalEdits * 0.1),
+          isAmbiguous: totalEdits > 0,
+          possibleCorrections: totalEdits > 0 ? [formatted] : undefined,
+        };
+      }
     }
   }
 
@@ -138,9 +147,9 @@ export function normalizeScannedPlate(rawInput: string): PlateOCRResult {
   const match = rawInput
     .toUpperCase()
     .replace(/[^A-Z0-9\s-]/g, "")
-    .match(/(\d{2})\s*[- ]*\s*([A-Z]{1,4})\s*[- ]*\s*(\d{2,4})/);
+    .match(/\b(\d{2})\s*[- ]*\s*([A-Z]{1,4})\s*[- ]*\s*(\d{2,4})\b/);
 
-  if (match) {
+  if (match && formatPlate(`${match[1]}${match[2]}${match[3]}`)) {
     const plate = `${match[1]} ${match[2]} ${match[3]}`;
     return {
       rawText: rawInput,
@@ -152,15 +161,16 @@ export function normalizeScannedPlate(rawInput: string): PlateOCRResult {
 
   return {
     rawText: rawInput,
-    cleanedPlate: candidate ? candidate.slice(0, 10) : "",
-    confidence: 0.4,
+    cleanedPlate: formatReadableRawPreview(rawInput) || candidate.slice(0, 10),
+    confidence: 0.35,
     isAmbiguous: true,
   };
 }
 
 /**
  * Client-side Canvas Image Analysis for OCR preprocessing.
- * Increases contrast, applies adaptive binarization, and scans for license plate aspect ratio.
+ * Uses Otsu adaptive global binarization so dark blue TR bands or car shadows
+ * do not swallow adjacent province digits.
  */
 export function preprocessCanvasForPlate(
   sourceCanvas: HTMLCanvasElement,
@@ -168,7 +178,6 @@ export function preprocessCanvasForPlate(
   const width = sourceCanvas.width;
   const height = sourceCanvas.height;
 
-  // Create high-contrast monochrome canvas
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -179,21 +188,40 @@ export function preprocessCanvasForPlate(
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
 
-  // Grayscale & dynamic contrast stretching
-  let minBrightness = 255;
-  let maxBrightness = 0;
-
+  const histogram = new Uint32Array(256);
+  const totalPixels = width * height;
   for (let i = 0; i < data.length; i += 4) {
-    const gray = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
-    if (gray < minBrightness) minBrightness = gray;
-    if (gray > maxBrightness) maxBrightness = gray;
+    const gray = Math.min(
+      255,
+      Math.max(0, Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114)),
+    );
+    histogram[gray]++;
   }
 
-  const range = maxBrightness - minBrightness || 1;
-  const threshold = minBrightness + range * 0.45;
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * histogram[t];
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = -1;
+  let threshold = 128;
+
+  for (let t = 0; t < 256; t++) {
+    wB += histogram[t];
+    if (wB === 0) continue;
+    const wF = totalPixels - wB;
+    if (wF === 0) break;
+    sumB += t * histogram[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const betweenVar = wB * wF * (mB - mF) * (mB - mF);
+    if (betweenVar > maxVar) {
+      maxVar = betweenVar;
+      threshold = t;
+    }
+  }
 
   for (let i = 0; i < data.length; i += 4) {
-    const gray = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+    const gray = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
     const val = gray > threshold ? 255 : 0;
     data[i] = val;
     data[i + 1] = val;

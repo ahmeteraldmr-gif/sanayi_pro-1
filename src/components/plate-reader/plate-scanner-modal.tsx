@@ -172,16 +172,27 @@ export function PlateScannerModal({
   const applyDetectedMatch = useCallback(
     (result: PlateOCRResult, validTurkishPlate: boolean) => {
       const cleaned = result.cleanedPlate || "";
+      const isUncertain =
+        !validTurkishPlate ||
+        !cleaned ||
+        result.isAmbiguous ||
+        result.confidence < 0.78;
       setScannedResult({
         ...result,
-        isAmbiguous: result.isAmbiguous || !validTurkishPlate || !cleaned,
+        isAmbiguous: isUncertain,
       });
       setEditablePlate(cleaned);
-      if (!cleaned || !validTurkishPlate) {
+      if (!cleaned) {
         setOcrWarning(
-          cleaned
-            ? "Okunan plakayı kontrol edip gerekirse düzeltin."
-            : "Fotoğraftan net plaka okunamadı. Plakayı elle yazıp devam edebilirsiniz.",
+          "Fotoğraftan net plaka okunamadı. Plakayı elle yazıp devam edebilirsiniz.",
+        );
+      } else if (!validTurkishPlate) {
+        setOcrWarning(
+          "Plaka tam güvenle okunamadı (belirsiz sonuç). İlgisiz düzeltme yapılmadı; lütfen kontrol edip elle düzenleyin.",
+        );
+      } else if (isUncertain) {
+        setOcrWarning(
+          "Plaka okumasında düşük güven / belirsiz karakter tespit edildi. Onaylamadan önce plakayı doğrulayın.",
         );
       } else {
         setOcrWarning("");
@@ -487,7 +498,7 @@ export function PlateScannerModal({
               <span className="app-overline">OKUNAN / DÜZENLENEBİLİR PLAKA</span>
               {scannedResult.isAmbiguous && (
                 <span className="ux-ambiguous-badge">
-                  <AlertCircle size={13} /> Doğruluğu Kontrol Edin
+                  <AlertCircle size={13} /> Belirsiz Sonuç · Elle Kontrol Edin
                 </span>
               )}
             </div>

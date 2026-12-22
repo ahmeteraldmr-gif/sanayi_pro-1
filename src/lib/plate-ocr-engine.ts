@@ -127,12 +127,81 @@ async function runOcrPass(
   return extractBestTurkishPlate(result.data.text ?? "", result.data.confidence);
 }
 
+export function selectBestOcrPassMatch(
+  candidates: readonly ParsedOcrPlateMatch[],
+): ParsedOcrPlateMatch {
+  const validCandidates = candidates.filter((item) => item.isValidTurkishPlate);
+  if (validCandidates.length > 0) {
+    const plateVotes = new Map<string, number>();
+    for (const item of validCandidates) {
+      const key = item.bestResult.cleanedPlate;
+      plateVotes.set(key, (plateVotes.get(key) ?? 0) + 1);
+    }
+    const distinctValidPlates = plateVotes.size;
+
+    const ranked = [...validCandidates].sort((a, b) => {
+      const aUnamb = a.bestResult.isAmbiguous ? 0 : 1;
+      const bUnamb = b.bestResult.isAmbiguous ? 0 : 1;
+      if (bUnamb !== aUnamb) return bUnamb - aUnamb;
+
+      const aVotes = plateVotes.get(a.bestResult.cleanedPlate) ?? 0;
+      const bVotes = plateVotes.get(b.bestResult.cleanedPlate) ?? 0;
+      if (bVotes !== aVotes) return bVotes - aVotes;
+
+      return b.bestResult.confidence - a.bestResult.confidence;
+    });
+
+    const winner = ranked[0];
+    const winnerVotes = plateVotes.get(winner.bestResult.cleanedPlate) ?? 1;
+    const hasUnresolvedDisagreement =
+      distinctValidPlates > 1 && winnerVotes === 1 && winner.bestResult.confidence < 0.85;
+
+    if (hasUnresolvedDisagreement) {
+      return {
+        ...winner,
+        bestResult: {
+          ...winner.bestResult,
+          confidence: Math.min(winner.bestResult.confidence, 0.68),
+          isAmbiguous: true,
+        },
+        candidates: [...plateVotes.keys()],
+      };
+    }
+
+    return {
+      ...winner,
+      candidates: [...plateVotes.keys()],
+    };
+  }
+
+  const sorted = [...candidates].sort((a, b) => {
+    const aHasText = a.bestResult.cleanedPlate ? 1 : 0;
+    const bHasText = b.bestResult.cleanedPlate ? 1 : 0;
+    if (bHasText !== aHasText) return bHasText - aHasText;
+    return b.bestResult.confidence - a.bestResult.confidence;
+  });
+
+  return (
+    sorted[0] ?? {
+      bestResult: {
+        rawText: "",
+        cleanedPlate: "",
+        confidence: 0,
+        isAmbiguous: true,
+      },
+      isValidTurkishPlate: false,
+      candidates: [],
+    }
+  );
+}
+
 export async function recognizePlateFromCanvas(
   sourceCanvas: HTMLCanvasElement,
   options?: { preferCenterCrop?: boolean },
 ): Promise<ParsedOcrPlateMatch> {
   const worker = await getPlateOcrWorker();
   const candidates: ParsedOcrPlateMatch[] = [];
+  const aspectRatio = sourceCanvas.width / Math.max(1, sourceCanvas.height);
 
   const passes: Array<{ canvas: HTMLCanvasElement; psm: PSM }> = [];
   if (options?.preferCenterCrop) {
@@ -154,18 +223,32 @@ export async function recognizePlateFromCanvas(
     grayscaleContrast: true,
   });
   passes.push({ canvas: fullGray, psm: PSM.SINGLE_BLOCK });
+  passes.push({ canvas: fullGray, psm: PSM.SINGLE_LINE });
+  passes.push({ canvas: preprocessCanvasForPlate(fullGray), psm: PSM.SINGLE_LINE });
 
   if (!options?.preferCenterCrop) {
-    const centerBand = buildPreparedCanvas(sourceCanvas, {
-      cropRect: {
-        x: sourceCanvas.width * 0.08,
-        y: sourceCanvas.height * 0.28,
-        w: sourceCanvas.width * 0.84,
-        h: sourceCanvas.height * 0.44,
-      },
+    // Do not clip left/right margins on tightly cropped plate images (e.g. aspectRatio >= 2.8)
+    // because an 8% left crop can cut off the 2-digit province prefix ("31").
+    const cropRect =
+      aspectRatio < 2.8
+        ? {
+            x: sourceCanvas.width * 0.08,
+            y: sourceCanvas.height * 0.24,
+            w: sourceCanvas.width * 0.84,
+            h: sourceCanvas.height * 0.52,
+          }
+        : {
+            x: sourceCanvas.width * 0.01,
+            y: sourceCanvas.height * 0.06,
+            w: sourceCanvas.width * 0.98,
+            h: sourceCanvas.height * 0.88,
+          };
+    const focusedBand = buildPreparedCanvas(sourceCanvas, {
+      cropRect,
       grayscaleContrast: true,
     });
-    passes.push({ canvas: centerBand, psm: PSM.SINGLE_LINE });
+    passes.push({ canvas: focusedBand, psm: PSM.SINGLE_LINE });
+    passes.push({ canvas: preprocessCanvasForPlate(focusedBand), psm: PSM.SINGLE_LINE });
   }
 
   passes.push({ canvas: preprocessCanvasForPlate(fullGray), psm: PSM.SPARSE_TEXT });
@@ -173,27 +256,17 @@ export async function recognizePlateFromCanvas(
   for (const pass of passes) {
     const match = await runOcrPass(worker, pass.canvas, pass.psm);
     candidates.push(match);
-    if (match.isValidTurkishPlate && match.bestResult.confidence >= 0.72) {
+    // Only short-circuit when OCR produced a completely unambiguous, high-confidence Turkish plate
+    if (
+      match.isValidTurkishPlate &&
+      !match.bestResult.isAmbiguous &&
+      match.bestResult.confidence >= 0.86
+    ) {
       return match;
     }
   }
 
-  const valid = candidates.find((item) => item.isValidTurkishPlate);
-  if (valid) return valid;
-
-  candidates.sort((a, b) => b.bestResult.confidence - a.bestResult.confidence);
-  return (
-    candidates[0] ?? {
-      bestResult: {
-        rawText: "",
-        cleanedPlate: "",
-        confidence: 0,
-        isAmbiguous: false,
-      },
-      isValidTurkishPlate: false,
-      candidates: [],
-    }
-  );
+  return selectBestOcrPassMatch(candidates);
 }
 
 export async function recognizePlateFromImageFile(
